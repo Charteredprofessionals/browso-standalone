@@ -4,7 +4,144 @@
 //! so that filling them in keeps working as with passwords saved in Madify. The engine must be off while writing.
 //! Madify never reads passwords out of other browsers: the user exports the file there.
 
+use serde::{Deserialize, Serialize};
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+use windows::Win32::Foundation::HWND;
+
+const VAULT_FILE: &str = "vault.bin";
+static ENTRY_SEQ: AtomicU64 = AtomicU64::new(1);
+
+/// A single saved login entry in Browso's local DPAPI-encrypted password vault.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct VaultEntry {
+    pub id: String,
+    pub origin: String,
+    pub username: String,
+    pub password: String,
+    pub updated_at: u64,
+}
+
+fn origin_key(origin: &str) -> String {
+    origin.trim().trim_end_matches('/').to_ascii_lowercase()
+}
+
+fn next_entry_id(now: u64) -> String {
+    let seq = ENTRY_SEQ.fetch_add(1, Ordering::Relaxed);
+    format!("pw-{now}-{seq}")
+}
+
+/// Load and decrypt the local password vault from `<dir>/vault.bin`.
+/// Returns an empty list if the file is missing, unreadable, or corrupt.
+pub fn load_vault(dir: &Path) -> Vec<VaultEntry> {
+    let Ok(cipher) = std::fs::read(dir.join(VAULT_FILE)) else {
+        return Vec::new();
+    };
+    let Some(mut plain) = crate::store::unprotect(&cipher) else {
+        return Vec::new();
+    };
+    let entries = serde_json::from_slice::<Vec<VaultEntry>>(&plain).unwrap_or_default();
+    plain.fill(0);
+    entries
+}
+
+/// Encrypt and atomically save the local password vault to `<dir>/vault.bin` using Windows DPAPI.
+/// Plaintext JSON is never written to disk.
+pub fn save_vault(dir: &Path, entries: &[VaultEntry]) -> bool {
+    if std::fs::create_dir_all(dir).is_err() {
+        return false;
+    }
+    let Ok(mut plain) = serde_json::to_vec(entries) else {
+        return false;
+    };
+    let cipher = crate::store::protect(&plain);
+    plain.fill(0);
+    let Some(cipher) = cipher else {
+        return false;
+    };
+    let tmp = dir.join(format!("{VAULT_FILE}.tmp"));
+    let dst = dir.join(VAULT_FILE);
+    std::fs::write(&tmp, &cipher)
+        .and_then(|_| std::fs::rename(&tmp, &dst))
+        .is_ok()
+}
+
+/// Insert a login into the vault, or update the existing entry matching `(origin, username)`
+/// case-insensitively (ignoring a trailing slash on `origin`).
+pub fn upsert_entry(entries: &mut Vec<VaultEntry>, origin: String, username: String, password: String) {
+    let clean_origin = origin.trim().to_string();
+    let clean_user = username.trim().to_string();
+    if clean_origin.is_empty() || password.is_empty() {
+        return;
+    }
+    let ok = origin_key(&clean_origin);
+    let uk = clean_user.to_lowercase();
+    let now = crate::store::now();
+    if let Some(existing) = entries
+        .iter_mut()
+        .find(|e| origin_key(&e.origin) == ok && e.username.trim().to_lowercase() == uk)
+    {
+        existing.origin = clean_origin;
+        existing.username = clean_user;
+        existing.password = password;
+        existing.updated_at = now;
+    } else {
+        entries.insert(
+            0,
+            VaultEntry {
+                id: next_entry_id(now),
+                origin: clean_origin,
+                username: clean_user,
+                password,
+                updated_at: now,
+            },
+        );
+    }
+}
+
+/// Merge logins parsed from a browser/password-manager CSV export into the vault.
+/// Returns the number of entries added or updated.
+pub fn merge_imported(entries: &mut Vec<VaultEntry>, logins: Vec<Login>) -> usize {
+    let mut changed = 0usize;
+    let now = crate::store::now();
+    for login in logins {
+        let clean_origin = login.site.trim().to_string();
+        let clean_user = login.user.trim().to_string();
+        if clean_origin.is_empty() || login.pass.is_empty() {
+            continue;
+        }
+        let ok = origin_key(&clean_origin);
+        let uk = clean_user.to_lowercase();
+        if let Some(existing) = entries
+            .iter_mut()
+            .find(|e| origin_key(&e.origin) == ok && e.username.trim().to_lowercase() == uk)
+        {
+            if existing.password != login.pass {
+                existing.password = login.pass;
+                existing.updated_at = now;
+                changed += 1;
+            }
+        } else {
+            entries.insert(
+                0,
+                VaultEntry {
+                    id: next_entry_id(now),
+                    origin: clean_origin,
+                    username: clean_user,
+                    password: login.pass,
+                    updated_at: now,
+                },
+            );
+            changed += 1;
+        }
+    }
+    changed
+}
+
+/// Copy text to the Windows clipboard via Win32 clipboard APIs.
+pub fn copy_to_clipboard(hwnd: HWND, text: &str) -> bool {
+    crate::set_clip(hwnd, text)
+}
 
 pub struct Login {
     /// Scheme, host, and port with a closing slash, for example `https://example.com/`.
@@ -171,5 +308,72 @@ mod tests {
         let a = seal(&[7; 32], b"rahasia").unwrap();
         assert!(a.starts_with(b"v10") && a.len() == 3 + 12 + 7 + 16);
         assert_ne!(a, seal(&[7; 32], b"rahasia").unwrap());
+    }
+
+    #[test]
+    fn upsert_deduplicates_case_insensitive_origin_and_user() {
+        let mut entries = Vec::new();
+        upsert_entry(&mut entries, "https://Example.COM/".into(), "Alice".into(), "old-pass".into());
+        assert_eq!(entries.len(), 1);
+        let first_id = entries[0].id.clone();
+
+        upsert_entry(&mut entries, "https://example.com".into(), "alice".into(), "new-pass".into());
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].id, first_id);
+        assert_eq!(entries[0].password, "new-pass");
+
+        upsert_entry(&mut entries, "https://example.com/".into(), "bob".into(), "bob-pass".into());
+        assert_eq!(entries.len(), 2);
+        assert_ne!(entries[0].id, entries[1].id);
+
+        // Blank origin or password is ignored.
+        upsert_entry(&mut entries, "   ".into(), "alice".into(), "x".into());
+        upsert_entry(&mut entries, "https://a.test/".into(), "alice".into(), "".into());
+        assert_eq!(entries.len(), 2);
+    }
+
+    #[test]
+    fn merge_imported_counts_only_added_and_updated() {
+        let mut entries = Vec::new();
+        upsert_entry(&mut entries, "https://same.test/".into(), "u1".into(), "p1".into());
+        upsert_entry(&mut entries, "https://change.test/".into(), "u2".into(), "old".into());
+
+        let csv_bytes = b"url,username,password\n\
+            https://same.test/,u1,p1\n\
+            https://CHANGE.test/,U2,new\n\
+            https://brand-new.test/,u3,p3\n";
+        let (logins, skipped) = read(csv_bytes).unwrap();
+        assert_eq!(skipped, 0);
+        assert_eq!(merge_imported(&mut entries, logins), 2);
+        assert_eq!(entries.len(), 3);
+        assert!(entries.iter().any(|e| e.origin == "https://change.test/" && e.password == "new"));
+        assert!(entries.iter().any(|e| e.origin == "https://brand-new.test/" && e.password == "p3"));
+    }
+
+    #[test]
+    fn dpapi_vault_roundtrip_and_corrupt_fallback() {
+        let dir = std::env::temp_dir().join(format!("browso-vault-test-{}", crate::store::now() + ENTRY_SEQ.fetch_add(1, Ordering::Relaxed)));
+        let _ = std::fs::remove_dir_all(&dir);
+        let secret = "SuperSecretVaultPassword!987";
+        let mut entries = Vec::new();
+        upsert_entry(&mut entries, "https://vault.test/".into(), "admin".into(), secret.into());
+
+        assert!(save_vault(&dir, &entries));
+        let disk = std::fs::read(dir.join(VAULT_FILE)).unwrap();
+        assert!(!disk.is_empty());
+        // On-disk bytes must be DPAPI ciphertext, never plaintext JSON containing the password.
+        assert!(!disk.windows(secret.len()).any(|w| w == secret.as_bytes()));
+        assert!(!disk.starts_with(b"["));
+
+        let loaded = load_vault(&dir);
+        assert_eq!(loaded, entries);
+
+        // Corrupt file falls back cleanly to an empty Vec without panicking.
+        std::fs::write(dir.join(VAULT_FILE), b"not-a-valid-dpapi-blob").unwrap();
+        assert!(load_vault(&dir).is_empty());
+
+        // Missing file also returns empty Vec.
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(load_vault(&dir).is_empty());
     }
 }

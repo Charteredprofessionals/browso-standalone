@@ -560,3 +560,4 @@ Arahkan kursor ke tepi kiri jendela untuk membukanya|Move the cursor to the left
 Buka saat disentuh|Open on hover|Abrir al pasar el cursor|悬停时打开|فتح عند مرور المؤشر|Mở khi di chuột|При наведении
 Selalu terbuka|Always open|Siempre abierto|始终打开|مفتوحة دائمًا|Luôn mở|Всегда открыта
 Hanya ikon|Icons only|Solo iconos|仅图标|أيقونات فقط|Chỉ biểu tượng|Только значки
+Command Palette|Command Palette|Paleta de comandos|命令面板|لوحة الأوامر|Bảng lệnh|Палитра команд

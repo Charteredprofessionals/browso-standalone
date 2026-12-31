@@ -298,6 +298,71 @@ impl App {
         self.open_with(&url, burn);
     }
 
+    pub(super) fn clip_to_notes(&mut self, clip: notes_clip::ClipPayload) {
+        if self.private {
+            self.modals.push(Modal::Msg("Saving clips to Browso Notes is disabled in Private mode.".into()));
+            return;
+        }
+        if clip.text.trim().is_empty() {
+            self.modals.push(Modal::Msg("Select some text first to save it to Browso Notes.".into()));
+            return;
+        }
+        let _ = std::fs::create_dir_all(self.notes_data_dir());
+        let target_idx = if self.notes_lib.is_empty() {
+            let id = format!("nb-{}-1", now());
+            let title = "Web & EPUB Clips".to_string();
+            let json = starter_doc_json(&id, &title);
+            let path = self.notebook_path(&id);
+            let tmp = path.with_extension("json.tmp");
+            let size_bytes = json.len() as u64;
+            if std::fs::write(&tmp, json.as_bytes()).is_ok() {
+                let _ = std::fs::rename(&tmp, &path);
+            }
+            self.notes_lib.insert(0, NoteBook { id, title, pages: 1, updated_at: now(), size_bytes });
+            0
+        } else {
+            0
+        };
+        let nb_id = self.notes_lib[target_idx].id.clone();
+        let nb_title = self.notes_lib[target_idx].title.clone();
+        let path = self.notebook_path(&nb_id);
+        let Ok(doc_json) = std::fs::read_to_string(&path) else {
+            self.modals.push(Modal::Msg("Could not read target Browso Notes notebook.".into()));
+            return;
+        };
+        let st = unsafe {
+            let mut s = windows::Win32::System::SystemInformation::GetSystemTime();
+            if s.wYear == 0 { s.wYear = 2027; s.wMonth = 1; s.wDay = 1; }
+            s
+        };
+        let now_iso = format!(
+            "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.000Z",
+            st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond
+        );
+        let updated = match notes_clip::append_clip_to_doc_json(&doc_json, &clip, &now_iso) {
+            Ok(j) => j,
+            Err(e) => {
+                self.modals.push(Modal::Msg(format!("Could not save clip to Notes:\n{e}")));
+                return;
+            }
+        };
+        let tmp = path.with_extension("json.tmp");
+        if std::fs::write(&tmp, updated.as_bytes()).is_err() || std::fs::rename(&tmp, &path).is_err() {
+            let _ = std::fs::remove_file(&tmp);
+            self.modals.push(Modal::Msg("Failed to write updated notebook file.".into()));
+            return;
+        }
+        let (title, pages) = doc_meta(&updated, &nb_title);
+        if let Some(nb) = self.notes_lib.get_mut(target_idx) {
+            nb.title = title;
+            nb.pages = pages;
+            nb.updated_at = now();
+            nb.size_bytes = updated.len() as u64;
+        }
+        self.save_notes_lib();
+        self.tell("Saved to Browso Notes".into(), nb_title, None);
+    }
+
     pub(super) fn export_notebook_html(&mut self, idx: usize) {
         let Some(nb) = self.notes_lib.get(idx).cloned() else { return };
         let app_dir = self.ensure_notes_app();

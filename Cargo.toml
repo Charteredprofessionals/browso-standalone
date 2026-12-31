@@ -1,6 +1,6 @@
 [package]
 name = "browso"
-version = "1.3.0"
+version = "1.4.0"
 edition = "2021"
 description = "Browso — A fast, lightweight native web browser and media player for Windows, written in Rust"
 repository = "https://github.com/Charteredprofessionals/browso-standalone"

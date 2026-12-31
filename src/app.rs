@@ -43,6 +43,12 @@ pub(crate) mod player_ui;
 pub(crate) mod epub_ui;
 #[path = "notes_ui.rs"]
 pub(crate) mod notes_ui;
+#[path = "notes_clip.rs"]
+pub(crate) mod notes_clip;
+#[path = "passwords_ui.rs"]
+pub(crate) mod passwords_ui;
+#[path = "palette_ui.rs"]
+mod palette_ui;
 
 thread_local! {
     pub static APP: RefCell<Option<App>> = const { RefCell::new(None) };
@@ -56,6 +62,8 @@ thread_local! {
     pub static KEYS_WAIT: Cell<bool> = const { Cell::new(false) };
     /// Full screen is active, so Esc means leaving it.
     static FULL: Cell<bool> = const { Cell::new(false) };
+    /// True while the Ctrl+K Command Palette overlay is open.
+    static PALETTE_OPEN: Cell<bool> = const { Cell::new(false) };
     /// Interface size in percent, for the smallest window size: Windows asks for it before `APP` exists.
     static PERCENT: Cell<i32> = const { Cell::new(100) };
     /// Text color, background, and brush of the address box. Kept apart from `APP` because Windows also asks for
@@ -91,6 +99,7 @@ pub enum Cmd {
     Star, History, Bookmarks, Downloads, Settings, Memory, Private, ToggleBar, Fullscreen, Print, SavePage, OpenMedia,
     ZoomIn, ZoomOut, ZoomReset, Quit, Burn, Unfull,
     Pip, SideTabs, Extensions, Reader, Translate, Media,
+    Palette,
 }
 
 pub enum ExtEv {
@@ -314,6 +323,13 @@ pub enum Ev {
     MediaPlay(crate::media::MediaItem),
     /// Message from `https://notes.browso.local` bridge (load / save).
     NotesMsg(u64, String),
+    /// Save a highlighted web/EPUB quote into Browso Notes.
+    ClipToNotes(notes_clip::ClipPayload),
+    /// Command Palette keyboard / pointer events.
+    PaletteKey(u16),
+    PaletteChar(char),
+    /// Toggle Side-by-Side Split View with an optional target tab ID.
+    SplitToggle(Option<u64>),
     /// Start the download: cookies, and whether it may be listed on disk.
     MediaGo(crate::media::MediaItem, String, bool),
     /// The same, into a folder the user just chose.
@@ -393,14 +409,14 @@ enum Hit {
     Tab(u64), TabClose(u64), TabAudio(u64), NewTab, Side, Back, Forward, Reload, Home, Star, Reader, Translate, Media, Menu, Omni, Tool(u8),
     Mark(usize), Folder(usize), MoreMarks(usize), Wall, Row(usize), RowDel(usize), ClearHistory, AddMark, Seek, SeekClear, Bar,
     Close, Max, Min, Meter, Burn, Shield, Nav(usize), Set(u8, u8), Group(u8),
-    Downloads, PickDns, Upgrade, NoNews, Dl(usize, u8), DlAll(u8), DlNew, Player(u8, usize), Epub(u8, usize), Notes(u8, usize), Ext(usize, u8), Intro(u8), Login, Logout,
+    Downloads, PickDns, Upgrade, NoNews, Dl(usize, u8), DlAll(u8), DlNew, Player(u8, usize), Epub(u8, usize), Notes(u8, usize), Vault(u8, usize), SplitDivider, Ext(usize, u8), Intro(u8), Login, Logout,
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Page { Web, Home, History, Bookmarks, Settings, Memory, Downloads, Extensions, Player, Epub, Notes }
+enum Page { Web, Home, History, Bookmarks, Settings, Memory, Downloads, Extensions, Player, Epub, Notes, Passwords }
 
 impl Page {
-    const INTERNAL: [(Page, &'static str, &'static str); 10] = [
+    const INTERNAL: [(Page, &'static str, &'static str); 11] = [
         (Page::Home, "browso://home", "Tab baru"),
         (Page::History, "browso://history", "Riwayat"),
         (Page::Bookmarks, "browso://bookmarks", "Bookmark"),
@@ -411,6 +427,7 @@ impl Page {
         (Page::Player, "browso://player", "Media Player"),
         (Page::Epub, "browso://epub", "EPUB Reader"),
         (Page::Notes, "browso://notes", "Notes"),
+        (Page::Passwords, "browso://passwords", "Passwords"),
     ];
     fn from_url(u: &str) -> Page {
         let u = u.trim_end_matches('/').to_ascii_lowercase();
@@ -506,6 +523,7 @@ impl Tab {
             Page::Player => "Media Player",
             Page::Epub => "EPUB Reader",
             Page::Notes => "Notes",
+            Page::Passwords => "Passwords",
             _ => match self.page.info() {
                 Some(p) => tr(p.2),
                 None if self.title.is_empty() => &self.url,
@@ -690,6 +708,13 @@ pub struct App {
     epub_covers: HashMap<String, Rc<Image>>,
     epub_reader: Option<epub_ui::EpubReaderState>,
     notes_lib: Vec<notes_ui::NoteBook>,
+    vault: Vec<crate::passwords::VaultEntry>,
+    vault_reveal: Option<String>,
+    palette: palette_ui::PaletteView,
+    palette_layout: palette_ui::PaletteLayout,
+    split_tab: Option<u64>,
+    split_ratio: f32,
+    split_key: Option<(Option<u64>, i32, RECT, bool)>,
     media_root: Option<PathBuf>,
     intro: Option<intro::Intro>,
     account: Option<Account>,
@@ -780,6 +805,10 @@ pub fn drain() {
     }
 }
 
+pub fn palette_open() -> bool {
+    PALETTE_OPEN.get()
+}
+
 pub fn key_to_cmd(vk: u16) -> Option<Cmd> {
     if VIRTUAL_KEY(vk) == VK_ESCAPE && FULL.get() {
         return Some(Cmd::Unfull);
@@ -810,6 +839,13 @@ impl App {
         let (media_tx, media_rx) = std::sync::mpsc::channel();
         let mut app = Self {
             hwnd, edit, popup, private, set, marks, notes_lib: Vec::new(),
+            vault: Vec::new(),
+            vault_reveal: None,
+            palette: palette_ui::PaletteView::new(),
+            palette_layout: palette_ui::PaletteLayout::default(),
+            split_tab: None,
+            split_ratio: 0.5,
+            split_key: None,
             mark_dir: String::new(),
             seek_box: unsafe {
                 CreateWindowExW(
@@ -935,6 +971,7 @@ impl App {
         app.load_media_lib();
         app.load_epub_lib();
         app.load_notes_lib();
+        app.load_vault();
         app.load_exts();
         app.load_icons();
         app.load_account();
@@ -1644,6 +1681,9 @@ impl App {
             }
         }
         drop(t);
+        if self.split_tab.is_some_and(|sid| !self.tabs.iter().any(|x| x.id == sid)) {
+            self.split_tab = None;
+        }
         if i == self.active {
             self.active = i.min(self.tabs.len() - 1);
             self.activate(self.active);
@@ -1666,6 +1706,9 @@ impl App {
             std::mem::take(&mut self.tabs).into_iter().partition(|t| t.id != cur && t.downloads == 0 && ids.contains(&t.id));
         self.tabs = kept;
         self.active = self.index(cur).unwrap_or(0);
+        if self.split_tab.is_some_and(|sid| !self.tabs.iter().any(|x| x.id == sid)) {
+            self.split_tab = None;
+        }
         self.closed.extend(gone.iter().filter(|t| t.page == Page::Web && t.burn.is_none()).map(|t| (t.url.clone(), t.title.clone())));
         let extra = self.closed.len().saturating_sub(25);
         self.closed.drain(..extra);
@@ -2674,6 +2717,43 @@ impl App {
                 self.handle_notes_msg(id, &msg);
                 paint = false;
             }
+            Ev::ClipToNotes(clip) => self.clip_to_notes(clip),
+            Ev::PaletteKey(k) => {
+                match VIRTUAL_KEY(k) {
+                    VK_ESCAPE => {
+                        self.palette.close();
+                        PALETTE_OPEN.set(false);
+                        self.focus_content();
+                    }
+                    VK_UP => self.palette.move_sel(-1),
+                    VK_DOWN => self.palette.move_sel(1),
+                    VK_BACK => {
+                        self.palette.pop_char();
+                        self.refresh_palette();
+                    }
+                    VK_RETURN => {
+                        if let Some(act) = self.palette.selected().map(|i| i.action.clone()) {
+                            self.palette.close();
+                            PALETTE_OPEN.set(false);
+                            self.exec_palette_action(act);
+                        } else {
+                            self.palette.close();
+                            PALETTE_OPEN.set(false);
+                            self.focus_content();
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Ev::PaletteChar(ch) => {
+                if self.palette.open {
+                    self.palette.push_char(ch);
+                    self.refresh_palette();
+                } else {
+                    paint = false;
+                }
+            }
+            Ev::SplitToggle(with_tab) => self.toggle_split(with_tab),
             Ev::MediaDl(item) => {
                 let t = &self.tabs[self.active];
                 let keep = !self.private && t.burn.is_none();
@@ -3137,6 +3217,18 @@ impl App {
                 self.side_turn();
                 self.save_settings();
             }
+            Cmd::Palette => {
+                self.palette.toggle();
+                PALETTE_OPEN.set(self.palette.open);
+                if self.palette.open {
+                    self.hide_suggest();
+                    self.close_pop();
+                    self.refresh_palette();
+                    let _ = unsafe { SetFocus(Some(self.hwnd)) };
+                } else {
+                    self.focus_content();
+                }
+            }
             Cmd::Pip | Cmd::Reader | Cmd::Print | Cmd::SavePage | Cmd::ZoomIn | Cmd::ZoomOut | Cmd::ZoomReset => {
                 let dark = self.dark;
                 let t = self.cur();
@@ -3294,6 +3386,157 @@ impl App {
         rect(side_x(a.left, w, self.client_w()), a.top, w, a.bottom - a.top)
     }
 
+    fn web_rect_for(&self, a: RECT) -> RECT {
+        let w = (a.right - a.left).max(0);
+        rect(side_x(a.left, w, self.client_w()), a.top, w, (a.bottom - a.top).max(0))
+    }
+
+    pub(super) fn split_active(&self) -> Option<usize> {
+        let sid = self.split_tab?;
+        let idx = self.index(sid)?;
+        (idx != self.active).then_some(idx)
+    }
+
+    pub(super) fn split_rects_in(&self, area: RECT) -> Option<(RECT, RECT, RECT)> {
+        self.split_active()?;
+        let total_w = (area.right - area.left).max(0);
+        let div_w = self.s(6);
+        if total_w < self.s(420) {
+            return None;
+        }
+        let usable = (total_w - div_w).max(0);
+        let left_w = ((usable as f32 * self.split_ratio.clamp(0.25, 0.75)).round() as i32)
+            .clamp(self.s(180), (usable - self.s(180)).max(self.s(180)));
+        let left = RECT { left: area.left, top: area.top, right: area.left + left_w, bottom: area.bottom };
+        let div = RECT { left: left.right, top: area.top, right: left.right + div_w, bottom: area.bottom };
+        let right = RECT { left: div.right, top: area.top, right: area.right, bottom: area.bottom };
+        Some((left, div, right))
+    }
+
+    fn toggle_split(&mut self, with_tab: Option<u64>) {
+        let cur_id = self.tabs[self.active].id;
+        if let Some(target_id) = with_tab {
+            if target_id == cur_id || self.index(target_id).is_none() {
+                return;
+            }
+            if self.split_tab == Some(target_id) {
+                self.split_tab = None;
+            } else {
+                self.split_tab = Some(target_id);
+                if let Some(idx) = self.index(target_id) {
+                    if self.tabs[idx].page == Page::Web {
+                        self.ensure_view(idx);
+                    }
+                }
+            }
+            self.split_key = None;
+            return;
+        }
+        if self.split_tab.is_some() {
+            self.split_tab = None;
+            self.split_key = None;
+            return;
+        }
+        let other_id = self
+            .tabs
+            .iter()
+            .enumerate()
+            .find(|(i, _)| *i != self.active)
+            .map(|(_, t)| t.id);
+        let sid = match other_id {
+            Some(id) => id,
+            None => {
+                let idx = self.add_tab("browso://home", "");
+                self.tabs[idx].id
+            }
+        };
+        self.split_tab = Some(sid);
+        if let Some(idx) = self.index(sid) {
+            if self.tabs[idx].page == Page::Web {
+                self.ensure_view(idx);
+            }
+        }
+        self.split_key = None;
+    }
+
+    fn refresh_palette(&mut self) {
+        let cands = palette_ui::build_candidates(
+            &self.tabs,
+            &self.marks,
+            &self.history,
+            &self.epub_lib,
+            &self.notes_lib,
+        );
+        let ranked = palette_ui::rank_items(&self.palette.query, cands, palette_ui::MAX_VISIBLE_ROWS);
+        self.palette.set_items(ranked);
+    }
+
+    fn exec_palette_action(&mut self, action: palette_ui::PaletteAction) {
+        use palette_ui::PaletteAction::*;
+        match action {
+            SwitchTab(id) => {
+                if let Some(i) = self.index(id) {
+                    self.activate(i);
+                }
+            }
+            OpenUrl(u) => self.open_new(&u),
+            OpenPage(p) => self.open_page(Page::from_url(p)),
+            SettingsSection(sec) => {
+                self.section = sec;
+                self.clear_seek();
+                self.scroll = 0;
+                self.open_page(Page::Settings);
+            }
+            DownloadUrl(u) => {
+                let url = store::resolve(&u, self.set.search_base());
+                self.dl_idm(url);
+                if self.set.dl_show_page {
+                    self.open_page(Page::Downloads);
+                }
+            }
+            SetDns(doh) => {
+                self.set.dns = ui::DNS.len() - 1;
+                self.set.dns_own = doh.trim().to_string();
+                self.save_settings();
+                self.section = ui::DNS_SEC;
+                self.open_page(Page::Settings);
+            }
+            OpenEpub(idx) => {
+                self.open_epub_by_index(idx);
+                self.open_page(Page::Epub);
+            }
+            OpenNote(idx) => {
+                if let Some(id) = self.notes_lib.get(idx).map(|n| n.id.clone()) {
+                    self.open_notebook(&id);
+                }
+            }
+            NewTab => self.command(Cmd::NewTab),
+            EphemeralTab => self.command(Cmd::Burn),
+            PrivateWindow => self.command(Cmd::Private),
+            DouseTabs => self.handle(Ev::Douse),
+            ToggleSplit => self.toggle_split(None),
+            TranslatePage => self.handle(Ev::TrPage),
+            SaveNoteClip => {
+                let t = &self.tabs[self.active];
+                let clip = if t.page == Page::Epub {
+                    if let Some(r) = self.epub_reader.as_ref() {
+                        r.current_clip_payload()
+                    } else {
+                        return;
+                    }
+                } else {
+                    notes_clip::ClipPayload {
+                        text: t.label().to_string(),
+                        source_title: t.label().to_string(),
+                        source_url: t.address().to_string(),
+                        kind: "Web",
+                    }
+                };
+                self.clip_to_notes(clip);
+            }
+        }
+    }
+
     /// The language changed: the layout direction may flip too, so all child windows are laid out again.
     pub(super) fn turn_around(&mut self) {
         self.content = RECT::default();
@@ -3394,13 +3637,27 @@ impl App {
         if resized {
             self.content = content;
         }
-        let web = self.web_rect();
-        let (active, min, intro) = (self.active, self.minimized, self.intro.is_some());
+        PALETTE_OPEN.set(self.palette.open);
+        let split_pair = self.split_rects_in(content);
+        let split_idx = split_pair.and_then(|_| self.split_active());
+        let (left_web, right_web) = match split_pair {
+            Some((l, _, rr)) => (self.web_rect_for(l), self.web_rect_for(rr)),
+            None => (self.web_rect(), RECT::default()),
+        };
+        let split_now = (self.split_tab, (self.split_ratio * 1000.0) as i32, content, self.palette.open);
+        let split_changed = self.split_key != Some(split_now);
+        if split_changed {
+            self.split_key = Some(split_now);
+        }
+        let (active, min, intro, pal_open) = (self.active, self.minimized, self.intro.is_some(), self.palette.open);
         for (i, t) in self.tabs.iter_mut().enumerate() {
-            let on = i == active && t.page == Page::Web && !min && !intro && t.err.is_none();
+            let is_left = i == active;
+            let is_right = split_idx == Some(i);
+            let on = (is_left || is_right) && t.page == Page::Web && !min && !intro && !pal_open && t.err.is_none();
+            let target = if is_right { right_web } else { left_web };
             let Some(v) = &mut t.view else { continue };
-            if on && (resized || !t.shown) {
-                v.bounds(web);
+            if on && (resized || split_changed || !t.shown) {
+                v.bounds(target);
             }
             if on != t.shown {
                 v.show(on);
@@ -3517,6 +3774,7 @@ impl App {
     pub(super) fn seek_shown(&self) -> bool {
         match self.tabs[self.active].page {
             Page::Bookmarks => !self.marks.is_empty(),
+            Page::Passwords => !self.vault.is_empty(),
             p => p == Page::Settings,
         }
     }
@@ -3706,6 +3964,22 @@ impl App {
     }
 
     fn mouse_down(&mut self, x: i32, y: i32, button: u8) {
+        if self.palette.open {
+            if button == 0 {
+                if let Some(&(_, idx)) = self.palette_layout.rows.iter().find(|(r, _)| hit(r, x, y)) {
+                    if let Some(act) = self.palette.items.get(idx).map(|it| it.action.clone()) {
+                        self.palette.close();
+                        PALETTE_OPEN.set(false);
+                        self.exec_palette_action(act);
+                    }
+                } else if !hit(&self.palette_layout.card, x, y) {
+                    self.palette.close();
+                    PALETTE_OPEN.set(false);
+                    self.focus_content();
+                }
+            }
+            return;
+        }
         self.drop_drag();
         self.copied = false;
         let h = self.find(x, y);
@@ -3840,6 +4114,8 @@ impl App {
             Hit::Player(op, idx) => self.player_act(op, idx),
             Hit::Epub(op, idx) => self.epub_act(op, idx),
             Hit::Notes(op, idx) => self.notes_act(op, idx),
+            Hit::Vault(op, idx) => self.vault_act(op, idx),
+            Hit::SplitDivider => {}
             Hit::Ext(i, what) => self.ext_act(i, what),
             Hit::Intro(how) => self.intro_go(how),
             Hit::Login => self.login(),
@@ -3875,6 +4151,25 @@ impl App {
     }
 
     fn mouse_move(&mut self, x: i32, y: i32, left: bool) -> bool {
+        if self.palette.open {
+            if let Some(&(_, idx)) = self.palette_layout.rows.iter().find(|(r, _)| hit(r, x, y)) {
+                if self.palette.sel != idx {
+                    self.palette.sel = idx;
+                    return true;
+                }
+            }
+            return false;
+        }
+        if left && self.pressed == Some(Hit::SplitDivider) {
+            let w = (self.content.right - self.content.left).max(1);
+            let next = ((x - self.content.left) as f32 / w as f32).clamp(0.25, 0.75);
+            if (next - self.split_ratio).abs() > 0.002 {
+                self.split_ratio = next;
+                self.split_key = None;
+                return true;
+            }
+            return false;
+        }
         if left && self.pressed == Some(Hit::Bar) {
             let old = self.scroll;
             self.bar_drag(y);

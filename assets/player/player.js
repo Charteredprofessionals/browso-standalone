@@ -33,6 +33,8 @@
 
   // --- Elements ---
   const shell = $("playerShell");
+  const topbar = $("topbar");
+  const controls = $("controls");
   const stage = $("stage");
   const video = $("video");
   const trackTitle = $("trackTitle");
@@ -86,6 +88,55 @@
   let activeSubIndex = -1;
   let subOffset = 0;
   let osdTimer = null;
+  let idleTimer = null;
+  let controlsHovered = false;
+
+  const AUTO_HIDE_MS = 2400;
+
+  function overlaysOpen() {
+    return queueDrawer.classList.contains("open") || !subPopover.hidden || !eqPopover.hidden;
+  }
+
+  function scheduleAutoHide() {
+    clearTimeout(idleTimer);
+    const active = shell.classList.contains("video-active");
+    if (!active || video.paused || video.ended || !emptyOverlay.hidden || controlsHovered || overlaysOpen()) {
+      shell.classList.remove("idle-playing");
+      return;
+    }
+    idleTimer = setTimeout(() => {
+      if (shell.classList.contains("video-active") && !video.paused && !video.ended && !controlsHovered && !overlaysOpen()) {
+        shell.classList.add("idle-playing");
+      }
+    }, AUTO_HIDE_MS);
+  }
+
+  function wakeControls() {
+    shell.classList.remove("idle-playing");
+    scheduleAutoHide();
+  }
+
+  [topbar, controls].forEach((el) => {
+    if (!el) return;
+    el.addEventListener("mouseenter", () => { controlsHovered = true; wakeControls(); });
+    el.addEventListener("mouseleave", () => { controlsHovered = false; scheduleAutoHide(); });
+  });
+  ["mousemove", "mousedown", "touchstart"].forEach((ev) => {
+    shell.addEventListener(ev, wakeControls, { passive: true });
+  });
+  shell.addEventListener("mouseleave", () => {
+    if (!controlsHovered && shell.classList.contains("video-active") && !video.paused && !video.ended && !overlaysOpen()) {
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => {
+        if (!controlsHovered && !video.paused && !video.ended && !overlaysOpen()) {
+          shell.classList.add("idle-playing");
+        }
+      }, 450);
+    }
+  });
+  ["play", "pause", "ended", "seeking", "volumechange"].forEach((ev) => {
+    video.addEventListener(ev, wakeControls);
+  });
 
   // Web Audio Graph (lazy-created on user playback)
   const EQ_FREQS = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
@@ -256,6 +307,7 @@
       video.load();
       currentIndex = -1;
       stage.classList.remove("has-video");
+      shell.classList.remove("video-active", "idle-playing");
       audioCard.hidden = true;
       emptyOverlay.hidden = false;
       trackTitle.textContent = "Media Player";
@@ -302,12 +354,15 @@
 
     if (item.audio) {
       stage.classList.remove("has-video");
+      shell.classList.remove("video-active", "idle-playing");
       audioCard.hidden = false;
       audioName.textContent = item.name;
       audioSub.textContent = item.url.startsWith("http") ? "Audio Stream" : "Local Audio";
     } else {
       audioCard.hidden = true;
       stage.classList.add("has-video");
+      shell.classList.add("video-active");
+      wakeControls();
     }
 
     ensureAudioGraph(false);
@@ -565,6 +620,7 @@
     video.removeAttribute("src");
     video.load();
     stage.classList.remove("has-video");
+    shell.classList.remove("video-active", "idle-playing");
     audioCard.hidden = true;
     emptyOverlay.hidden = false;
     trackTitle.textContent = "Media Player";
@@ -686,6 +742,7 @@
 
   // Keyboard shortcuts
   window.addEventListener("keydown", (e) => {
+    wakeControls();
     if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) return;
     switch (e.key.toLowerCase()) {
       case " ": case "k": e.preventDefault(); togglePlay(); break;

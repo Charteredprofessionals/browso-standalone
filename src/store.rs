@@ -112,6 +112,9 @@ pub struct Settings {
     /// Parallel byte-range connections for IDM-accelerated downloads (1..=16).
     #[serde(default = "default_dl_segments")]
     pub dl_segments: usize,
+    /// Global IDM download speed limit in KB/s (`0` = unlimited).
+    #[serde(default)]
+    pub dl_speed_limit_kbps: u64,
     /// Enable Media Grabber sniffing for MP4/WebM/HLS/DASH streams.
     #[serde(default = "default_true")]
     pub media_grab: bool,
@@ -153,6 +156,7 @@ pub struct Settings {
 }
 
 pub const DL_SEGMENTS: [usize; 5] = [1, 2, 4, 8, 16];
+pub const DL_SPEED_LIMITS_KBPS: [u64; 5] = [0, 512, 1024, 5120, 10240];
 pub const PLAYER_VOLUMES: [u8; 5] = [25, 50, 75, 100, 150];
 pub const PLAYER_SPEEDS: [f32; 5] = [0.75, 1.0, 1.25, 1.5, 2.0];
 pub const EPUB_SIZES: [i32; 5] = [15, 17, 19, 22, 26];
@@ -181,7 +185,7 @@ impl Default for Settings {
             restore: true,
             bookmark_bar: true,
             bar_home: false,
-            wallpaper: "tema:0".into(),
+            wallpaper: "wall:aurora-glass".into(),
             accent: 2,
             mode: 0,
             live_wall: true,
@@ -222,6 +226,7 @@ impl Default for Settings {
             scale: 100,
             ui_style: 2,
             dl_segments: 8,
+            dl_speed_limit_kbps: 0,
             media_grab: true,
             dl_show_page: true,
             dl_auto_play: false,
@@ -255,6 +260,17 @@ impl Settings {
             return false;
         }
         if on_site(&self.tr_never, url) {
+            return false;
+        }
+        // Never auto-translate verification, sign-in, or translator pages (also avoids background
+        // translate.googleapis.com bursts while the user searches or completes a challenge).
+        let is_google = host == "google.com" || host.ends_with(".google.com") || host.starts_with("www.google.");
+        if host == "accounts.google.com"
+            || host == "translate.google.com"
+            || host == "consent.google.com"
+            || host.contains("recaptcha")
+            || (is_google && (low.contains("/sorry") || low.contains("/search")))
+        {
             return false;
         }
         self.tr_auto || on_site(&self.tr_sites, url)
@@ -1071,5 +1087,8 @@ mod tests {
         s.tr_never.push("github.com".into());
         assert!(!s.tr_auto_match("https://github.com/org/repo"));
         assert!(!s.tr_auto_match("https://docs.github.com/en"));
+        assert!(!s.tr_auto_match("https://www.google.com/sorry/index?continue=https://www.google.com/search"));
+        assert!(!s.tr_auto_match("https://www.google.com/search?q=movies"));
+        assert!(!s.tr_auto_match("https://accounts.google.com/signin"));
     }
 }

@@ -8,6 +8,31 @@ function Invoke-Cargo {
     if ($LASTEXITCODE -ne 0) { throw "cargo $args failed ($LASTEXITCODE)" }
 }
 
+function Invoke-SignFile {
+    param([Parameter(Mandatory = $true)][string]$FilePath)
+    if ([string]::IsNullOrWhiteSpace($env:BROWSO_SIGN_PFX) -or [string]::IsNullOrWhiteSpace($env:BROWSO_SIGN_PASS)) {
+        return
+    }
+    if (-not (Test-Path $env:BROWSO_SIGN_PFX)) {
+        throw "BROWSO_SIGN_PFX file not found: $env:BROWSO_SIGN_PFX"
+    }
+    $signtool = Get-Command signtool.exe -ErrorAction SilentlyContinue
+    if (-not $signtool) {
+        $found = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter signtool.exe -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match '\\x64\\signtool\.exe$' } |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1
+        if (-not $found) { throw "signtool.exe not found (install Windows SDK Signing Tools)" }
+        $signtoolPath = $found.FullName
+    } else {
+        $signtoolPath = $signtool.Source
+    }
+    & $signtoolPath sign /fd sha256 /tr http://timestamp.digicert.com /td sha256 `
+        /f $env:BROWSO_SIGN_PFX /p $env:BROWSO_SIGN_PASS $FilePath
+    if ($LASTEXITCODE -ne 0) { throw "signtool failed for $FilePath ($LASTEXITCODE)" }
+    Write-Host "Signed: $FilePath"
+}
+
 if ($Test) {
     Invoke-Cargo test --workspace
 }
@@ -17,12 +42,14 @@ New-Item -ItemType Directory -Force -Path dist | Out-Null
 # 1. Build Browso.exe
 Invoke-Cargo build --release -p browso
 Copy-Item -Force target\release\browso.exe dist\Browso.exe
+Invoke-SignFile dist\Browso.exe
 
 # 2. Build single-file animated Browso-Setup.exe with Browso.exe + assets/ embedded
 $env:BROWSO_EMBED_EXE = (Resolve-Path dist\Browso.exe).Path
 $env:BROWSO_EMBED_ASSETS = (Resolve-Path assets).Path
 Invoke-Cargo build --release -p browso-setup
 Copy-Item -Force target\release\browso-setup.exe dist\Browso-Setup.exe
+Invoke-SignFile dist\Browso-Setup.exe
 
 # 3. Package Browso-Portable.zip (portable data/ folder next to Browso.exe)
 # Browso.exe embeds blocker.zip, notes.zip, player/*, lang.txt, and extension shims via include_bytes!.

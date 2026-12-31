@@ -263,7 +263,34 @@ unsafe fn pre_translate(m: &MSG, hwnd: HWND, edit: HWND) -> bool {
         }
         return true;
     }
-    if m.message != WM_KEYDOWN && m.message != WM_SYSKEYDOWN {
+    if m.message != WM_KEYDOWN && m.message != WM_SYSKEYDOWN && m.message != WM_CHAR {
+        return false;
+    }
+    if app::palette_open() {
+        if m.message == WM_CHAR {
+            if let Some(ch) = char::from_u32(m.wParam.0 as u32) {
+                if !ch.is_control() {
+                    dispatch(Ev::PaletteChar(ch));
+                }
+            }
+            return true;
+        }
+        let vk = m.wParam.0 as u16;
+        if key_to_cmd(vk) == Some(app::Cmd::Palette) {
+            dispatch(Ev::Cmd(app::Cmd::Palette));
+            return true;
+        }
+        if matches!(VIRTUAL_KEY(vk), VK_ESCAPE | VK_UP | VK_DOWN | VK_RETURN | VK_BACK) {
+            dispatch(Ev::PaletteKey(vk));
+            return true;
+        }
+        // Let TranslateMessage turn printable keydowns into WM_CHAR for the palette.
+        if !down(VK_CONTROL) && !down(VK_MENU) {
+            let _ = TranslateMessage(m);
+            return true;
+        }
+    }
+    if m.message == WM_CHAR {
         return false;
     }
     let vk = m.wParam.0 as u16;

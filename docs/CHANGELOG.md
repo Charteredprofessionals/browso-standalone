@@ -4,6 +4,30 @@ All notable changes to the standalone Browso browser are documented here.
 
 ---
 
+## [1.4.0] — 2027-01-01
+
+**Release:** https://github.com/Charteredprofessionals/browso-standalone/releases/tag/v1.4.0  
+**Website:** https://charteredprofessionals.github.io/browso-standalone/
+
+### Added
+- **Default Curated Wallpapers (`assets/wallpapers/`):** Shipped three widescreen hero wallpapers embedded into `Browso.exe` — **Aurora Glass** (new default), **Alpine Dawn**, and **Obsidian Ember** — displayed first in **Settings → Appearance → Wallpaper** and the start-page `Wallpaper` picker (with `Show all` revealing procedural scenes, custom image, and plain mode).
+- **Restart-Safe IDM Downloads & Global Speed Limit:** Added atomic `.part.browso-dl` JSON checkpoints (`src/idm.rs`, `src/dl.rs`), crash/restart resume queued paused on startup, and a global token-bucket bandwidth cap (`Unlimited | 512 KB/s | 1 MB/s | 5 MB/s | 10 MB/s`) in **Settings → Downloads**.
+- **Native Password Vault (`browso://passwords`):** DPAPI-encrypted local `<dir>/vault.bin` store (`src/passwords.rs`, `src/passwords_ui.rs`) with live search, masked/revealed passwords, one-click copy, CSV import, and a native 3-field `Add Login` dialog (`ES_PASSWORD` masking).
+- **Highlight → Save to Browso Notes:** XSS-safe `callout` clipper (`src/notes_clip.rs`) wired to the web page right-click menu, the EPUB Reader toolbar (`Note` chip), and the Command Palette.
+- **Command Palette (`Ctrl+K`):** Pure-Rust Spotlight-style fuzzy launcher (`src/palette_ui.rs`) across open tabs, actions, built-in pages, Settings sections, EPUB books, Notes notebooks, bookmarks, and history, with `dl:`, `dns:`, and `>` prefixes.
+- **Side-by-Side Split View:** Dual-pane horizontal layout with draggable `6px` divider supporting WebView2 and native Canvas pages on either side (toggle from the Safari Main Menu, Tab right-click menu, or `Ctrl+K`).
+- **SmartScreen & Signing Hook:** Added `docs/SIGNING_AND_SMARTSCREEN.md` and an optional `BROWSO_SIGN_PFX` / `BROWSO_SIGN_PASS` signing step in `build.ps1` (no-op when unset).
+
+### Changed
+- **Safari / macOS Sequoia Popup Menus:** Redesigned the `⋮` Main Menu and popups (`src/ui.rs`) with rounded popover chrome, macOS accent hover pills, compact 2-column built-in apps (including `Passwords` and `Split view`), capsule `Zoom` stepper, inset hairline dividers, and a rounded memory status footer.
+- **Transparent Auto-Hiding Media Player Bars:** Made the Media Player top header and bottom control bars float transparently with soft dark vignette gradients and frosted pills over full-bleed video, auto-hiding after 2.4s of inactivity (`assets/player/player.css`, `assets/player/player.js`).
+
+### Fixed
+- **Google Auto-Translate Exclusion:** Stopped `Settings::tr_auto_match()` (`src/store.rs`) from triggering automatic background `translate.googleapis.com` requests on Google Search, `/sorry`, sign-in, consent, and reCAPTCHA pages.
+- **Narrow Split View Settings Cards:** Fixed `set_pick()` (`src/ui.rs`) wrapping segmented pickers inside full-height rounded cards with proper `last_row` fill colors, eliminating black corner squares at row seams.
+
+---
+
 ## [1.3.0] — 2027-01-01
 
 **Release:** https://github.com/Charteredprofessionals/browso-standalone/releases/tag/v1.3.0  

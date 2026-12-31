@@ -43,6 +43,7 @@ pub const OP_DEL_MARK: u8 = 25;
 pub const OP_SCRUB: u8 = 26;
 pub const OP_DRAWER_UP: u8 = 27;
 pub const OP_DRAWER_DOWN: u8 = 28;
+pub const OP_CLIP_NOTES: u8 = 29;
 
 const COVER_PALETTES: [(u32, u32); 6] = [
     (0x2563eb, 0x38bdf8),
@@ -149,6 +150,42 @@ pub struct EpubReaderState {
     // Cached pagination for current (chapter, col_w, col_h, font_idx, font_px, spacing, dpi)
     pub(super) cache_key: (usize, i32, i32, usize, i32, u8, i32),
     pages: Vec<PageLayout>,
+}
+
+impl EpubReaderState {
+    pub(super) fn current_clip_payload(&self) -> notes_clip::ClipPayload {
+        let ch_title = self.book.chapters.get(self.chapter).map(|c| c.title.clone()).unwrap_or_default();
+        let mut excerpt = String::new();
+        if let Some(p) = self.pages.get(self.page) {
+            for b in &p.blocks {
+                let piece = match &b.kind {
+                    Block::Para(s) | Block::Heading(_, s) | Block::Quote(s) | Block::ListItem(_, s) => s.as_str(),
+                    Block::Rule => continue,
+                };
+                if !piece.trim().is_empty() {
+                    if !excerpt.is_empty() {
+                        excerpt.push(' ');
+                    }
+                    excerpt.push_str(piece.trim());
+                    if excerpt.chars().count() >= 420 {
+                        break;
+                    }
+                }
+            }
+        }
+        let text: String = excerpt.chars().take(420).collect();
+        let source_url = if ch_title.is_empty() {
+            format!("p.{}", self.page + 1)
+        } else {
+            format!("{ch_title} · p.{}", self.page + 1)
+        };
+        notes_clip::ClipPayload {
+            text,
+            source_title: self.book.meta.title.clone(),
+            source_url,
+            kind: "EPUB",
+        }
+    }
 }
 
 struct ReaderFonts {
@@ -678,6 +715,11 @@ impl App {
                     }
                 }
             }
+            OP_CLIP_NOTES => {
+                if let Some(clip) = self.epub_reader.as_ref().map(|r| r.current_clip_payload()) {
+                    self.clip_to_notes(clip);
+                }
+            }
             OP_OPEN_SEARCH => {
                 let q = self.epub_reader.as_ref().map(|r| r.search_query.clone()).unwrap_or_default();
                 self.open_name(ui::EPUB_SEARCH, &q);
@@ -986,6 +1028,7 @@ impl App {
         draw_chip(self, &mut rx, "", "\u{E721}", Hit::Epub(OP_OPEN_SEARCH, 0), drawer == Drawer::Search);
         draw_chip(self, &mut rx, "", "\u{E734}", Hit::Epub(OP_TOGGLE_MARKS, 0), drawer == Drawer::Marks);
         draw_chip(self, &mut rx, "", "\u{E710}", Hit::Epub(OP_ADD_MARK, 0), false);
+        draw_chip(self, &mut rx, "Note", "\u{E70B}", Hit::Epub(OP_CLIP_NOTES, 0), false);
         rx -= s(6);
         draw_chip(self, &mut rx, if use_spread { "Spread" } else { "Single" }, "", Hit::Epub(OP_SPREAD, 0), spread_on);
         draw_chip(self, &mut rx, FONT_FACES[font_idx].1, "", Hit::Epub(OP_FONT_FACE, 0), false);

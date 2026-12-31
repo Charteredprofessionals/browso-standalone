@@ -36,14 +36,15 @@ const fn act(id: &'static str, label: &'static str, cmd: Cmd, main: u32, also: &
     Act { id, label, cmd, main, also }
 }
 
-pub const ACTS: [Act; 23] = [
+pub const ACTS: [Act; 24] = [
     act("new-tab", "Tab baru", Cmd::NewTab, ctrl(VK_T), &[ctrl(VK_N)]),
     act("ember", "Tab Bara", Cmd::Burn, ctrl_shift(VK_E), &[]),
     act("close-tab", "Tutup tab", Cmd::CloseTab, ctrl(VK_W), &[ctrl(VK_F4)]),
     act("reopen", "Buka lagi tab tertutup", Cmd::Reopen, ctrl_shift(VK_T), &[]),
     act("next-tab", "Tab berikutnya", Cmd::NextTab, ctrl(VK_TAB), &[ctrl(VK_NEXT)]),
     act("previous-tab", "Tab sebelumnya", Cmd::PrevTab, ctrl_shift(VK_TAB), &[ctrl(VK_PRIOR)]),
-    act("address", "Kotak alamat", Cmd::FocusUrl, ctrl(VK_L), &[ctrl(VK_K), plain(VK_F6), alt(VK_D)]),
+    act("address", "Kotak alamat", Cmd::FocusUrl, ctrl(VK_L), &[plain(VK_F6), alt(VK_D)]),
+    act("palette", "Command Palette", Cmd::Palette, ctrl(VK_K), &[]),
     act("reload", "Muat ulang", Cmd::Reload, plain(VK_F5), &[ctrl(VK_R)]),
     act("back", "Kembali", Cmd::Back, alt(VK_LEFT), &[]),
     act("forward", "Maju", Cmd::Forward, alt(VK_RIGHT), &[]),

@@ -109,7 +109,53 @@ html, body {
   background: var(--bar);
   border-bottom: 1px solid var(--border);
   z-index: 20;
-  transition: opacity 0.2s ease;
+  transition: opacity 0.28s ease, transform 0.28s ease, background 0.22s ease;
+}
+
+/* Transparent full-bleed overlay while playing video */
+.player-shell.video-active .topbar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 54px;
+  padding: 0 16px;
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.62) 0%, rgba(0, 0, 0, 0.22) 62%, transparent 100%);
+  border-bottom: none;
+  color: #fff;
+}
+
+.player-shell.video-active .topbar .track-title {
+  color: #fff;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+}
+
+.player-shell.video-active .topbar .meta-badge {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.24);
+  color: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(10px);
+}
+
+.player-shell.video-active .topbar .btn:not(.btn-accent) {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #fff;
+  backdrop-filter: blur(10px);
+}
+
+.player-shell.video-active .topbar .btn:not(.btn-accent):hover {
+  background: rgba(255, 255, 255, 0.26);
+}
+
+.player-shell.video-active .topbar .btn-accent {
+  backdrop-filter: blur(10px);
+}
+
+.player-shell.video-active.idle-playing .topbar {
+  opacity: 0;
+  transform: translateY(-10px);
+  pointer-events: none;
 }
 
 .brand {
@@ -357,7 +403,7 @@ video#video {
 /* Subtitle Overlay */
 .subtitle-box {
   position: absolute;
-  bottom: 18px;
+  bottom: 22px;
   left: 50%;
   transform: translateX(-50%);
   max-width: 82%;
@@ -373,6 +419,11 @@ video#video {
   pointer-events: none;
   z-index: 12;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+  transition: bottom 0.28s ease;
+}
+
+.player-shell.video-active:not(.idle-playing) .subtitle-box {
+  bottom: 84px;
 }
 
 .subtitle-box[hidden] {
@@ -521,6 +572,72 @@ video#video {
   flex-direction: column;
   gap: 6px;
   z-index: 20;
+  transition: opacity 0.28s ease, transform 0.28s ease, background 0.22s ease;
+}
+
+.player-shell.video-active .controls {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 20px 16px 12px;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0.28) 62%, transparent 100%);
+  border-top: none;
+  color: #fff;
+}
+
+.player-shell.video-active .controls .seek-track {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.player-shell.video-active .controls .seek-buf {
+  background: rgba(255, 255, 255, 0.34);
+}
+
+.player-shell.video-active .controls .icon-btn:not(.play-btn) {
+  color: #fff;
+}
+
+.player-shell.video-active .controls .icon-btn:not(.play-btn):hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.player-shell.video-active .controls .time-text,
+.player-shell.video-active .controls .vol-val {
+  color: rgba(255, 255, 255, 0.85);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.75);
+}
+
+.player-shell.video-active .controls .time-text strong {
+  color: #fff;
+}
+
+.player-shell.video-active .controls .btn:not(.btn-accent),
+.player-shell.video-active .controls .select-sm {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #fff;
+  backdrop-filter: blur(10px);
+}
+
+.player-shell.video-active .controls .btn:not(.btn-accent):hover,
+.player-shell.video-active .controls .select-sm:hover {
+  background: rgba(255, 255, 255, 0.26);
+}
+
+.player-shell.video-active .controls .select-sm option {
+  background: #1b1b22;
+  color: #fff;
+}
+
+.player-shell.video-active.idle-playing .controls {
+  opacity: 0;
+  transform: translateY(12px);
+  pointer-events: none;
+}
+
+.player-shell.video-active .queue-drawer {
+  top: 0;
 }
 
 .seek-row {

@@ -244,8 +244,27 @@ pub fn release_after_engine() {
 
 impl App {
     pub(super) fn load_dls(&mut self) {
+        crate::idm::set_speed_limit_kbps(self.set.dl_speed_limit_kbps);
         if self.private {
             return;
+        }
+        let dl_dir = if self.set.downloads.trim().is_empty() {
+            crate::media::default_dir()
+        } else {
+            PathBuf::from(self.set.downloads.trim())
+        };
+        let segs = self.set.dl_segments.clamp(1, 16);
+        for cp in crate::idm::load_incomplete_checkpoints(&dl_dir) {
+            let got: i64 = cp.segments.iter().map(|s| s.done as i64).sum();
+            let total = cp.total as i64;
+            let host = cp.host.clone();
+            let path = cp.dest.clone();
+            let job = crate::idm::resume_paused(cp, segs);
+            self.dls.push(Dl {
+                tab: 0, op: None, job: None, idm: Some(job), keep: true, path, host,
+                got, total, state: State::Paused, why: "",
+                marks: VecDeque::new(), speed: 0.0, active: Duration::ZERO, last: Instant::now(), gone: false,
+            });
         }
         for d in load::<Vec<Saved>>(&self.dir, "unduhan.json").unwrap_or_default() {
             self.dls.push(Dl {

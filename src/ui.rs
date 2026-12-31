@@ -105,8 +105,15 @@ struct Flow {
 // Setting keys carried by Hit::Set.
 const WALL: u8 = 0;
 const PLAIN: &str = "polos";
-/// Places in the wallpaper gallery after the built-in themes.
-const OWN_TILE: usize = scene::NAMES.len();
+/// Curated built-in wallpapers shipped inside Browso so new users get a striking start page immediately.
+const BUILTIN_WALLS: [(&str, &str, &[u8]); 3] = [
+    ("aurora-glass", "Aurora Glass", include_bytes!("../assets/wallpapers/aurora-glass.jpg")),
+    ("alpine-dawn", "Alpine Dawn", include_bytes!("../assets/wallpapers/alpine-dawn.jpg")),
+    ("obsidian-ember", "Obsidian Ember", include_bytes!("../assets/wallpapers/obsidian-ember.jpg")),
+];
+const BUILTIN_N: usize = BUILTIN_WALLS.len();
+/// Places in the wallpaper gallery after the built-in wallpapers and procedural scenes.
+const OWN_TILE: usize = BUILTIN_N + scene::NAMES.len();
 const PLAIN_TILE: usize = OWN_TILE + 1;
 const ACCENT: u8 = 1;
 const MODE: u8 = 2;
@@ -168,6 +175,7 @@ const SIDE: u8 = 18;
 const UI_STYLE: u8 = 19;
 const UI_STYLE_LABELS: [&str; 3] = ["Classic", "Minimal", "Safari"];
 const DL_SEG: u8 = 20;
+const DL_LIMIT: u8 = 31;
 const PL_VOL: u8 = 21;
 const PL_SPD: u8 = 22;
 const PL_FIT: u8 = 23;
@@ -243,6 +251,8 @@ enum Kind {
     Ask(String, &'static str, Option<Ev>, bool),
     /// Dialog for adding a bookmark by hand, with two input boxes.
     AddMark { title: HWND, url: HWND },
+    /// Dialog for adding a login to the DPAPI Password Vault (`origin`, `user`, masked `pass`).
+    AddVault { origin: HWND, user: HWND, pass: HWND },
     /// Dialog that waits for a new shortcut: the place in `keys::ACTS`, the chord so far, and why the last one
     /// was refused.
     Keys { act: usize, chord: u32, note: String },
@@ -700,6 +710,35 @@ impl App {
 
     // ---- main painting ----
 
+    fn paint_pane(&mut self, buf: &Surface, tab_idx: usize) {
+        let page = self.tabs[tab_idx].page;
+        let err = self.tabs[tab_idx].err;
+        match page {
+            Page::Home => self.paint_home(buf),
+            Page::Settings => self.paint_settings(buf),
+            Page::Downloads => self.paint_downloads(buf),
+            Page::Player => self.paint_player(buf),
+            Page::Epub => self.paint_epub(buf),
+            Page::Notes => self.paint_notes(buf),
+            Page::Passwords => self.paint_vault(buf),
+            Page::Extensions => self.paint_exts(buf),
+            Page::Web if err.is_some() => {
+                let (t, u) = err.unwrap_or_default();
+                self.paint_error(&Canvas::new(buf), t, u);
+            }
+            Page::Web => {
+                let c = Canvas::new(buf);
+                let a = self.content;
+                c.fill(&a, self.col().page);
+                let (cx, cy, d) = (a.right / 2, (a.top + a.bottom) / 2, self.s(76));
+                c.logo(cx - self.s(19), cy - self.s(20), self.s(38));
+                c.arc(&rect(cx - d / 2, cy - d / 2, d, d), self.s(3), op(self.ac()), self.spin, 100.0);
+            }
+            _ => self.paint_list(buf),
+        }
+        self.paint_bar(buf);
+    }
+
     pub fn paint(&mut self, dc: HDC) {
         let mut r = RECT::default();
         let _ = unsafe { GetClientRect(self.hwnd, &mut r) };
@@ -713,46 +752,102 @@ impl App {
             buf.copy_to(dc, 0, 0);
             return;
         }
-        let web = self.tabs[self.active].shown;
         let top = self.chrome_h();
-        let h = if web { top } else { r.bottom };
+        let side = self.content.left;
+        let pal_open = self.palette.open;
+        let split_pair = self.split_rects_in(self.content);
+        let split_idx = split_pair.and_then(|_| self.split_active());
+        let left_web = self.tabs[self.active].shown && !pal_open;
+        let right_web = split_idx.is_some_and(|i| self.tabs[i].shown) && !pal_open;
+        let full_native = pal_open || !left_web || (split_idx.is_some() && !right_web);
+        let h = if full_native { r.bottom } else { top };
         if h == 0 {
             return;
         }
+
+        // Fast path when split view has WebView2 on both sides: only paint chrome + divider bar.
+        if let (Some((left_r, div_r, _)), true, true, false) = (split_pair, left_web, right_web, pal_open) {
+            self.hits.clear();
+            if top > 0 {
+                let buf = Surface::new(dc, r.right, top);
+                self.paint_chrome(&buf, r.right);
+                buf.copy_to(dc, 0, 0);
+            }
+            if side > 0 {
+                let bar = Surface::new(dc, side, (r.bottom - top).max(1));
+                self.paint_side(&bar, top);
+                bar.copy_to(dc, side_x(0, side, r.right), top);
+            }
+            let div_w = (div_r.right - div_r.left).max(1);
+            let div_h = (div_r.bottom - div_r.top).max(1);
+            let dbuf = Surface::new(dc, div_w, div_h);
+            {
+                let c = Canvas::new(&dbuf);
+                let k = self.col();
+                let local = rect(0, 0, div_w, div_h);
+                c.fill(&local, k.bar);
+                let g = self.glow(Hit::SplitDivider);
+                let grip = rect(1, (div_h - self.s(40)) / 2, (div_w - 2).max(2), self.s(40));
+                c.round(&grip, 2, op(lerp(k.hover, self.ac(), 0.35 + g * 0.65)));
+            }
+            dbuf.copy_to(dc, side_x(left_r.right, div_w, r.right), div_r.top);
+            self.hits.push((div_r, Hit::SplitDivider));
+            return;
+        }
+
         let buf = Surface::new(dc, r.right, h);
         self.hits.clear();
-        let side = self.content.left;
-        if !web {
+        let real = self.content;
+
+        if let (Some((left_r, div_r, right_r)), Some(si)) = (split_pair, split_idx) {
+            let saved_scroll = self.scroll;
+            let saved_max = self.scroll_max;
+            if !left_web {
+                let lw = (left_r.right - left_r.left).max(1);
+                let part = Surface::new(dc, lw, h);
+                let from_h = self.hits.len();
+                self.content = RECT { left: 0, right: lw, top: real.top, bottom: real.bottom };
+                self.paint_pane(&part, self.active);
+                for (hr, _) in &mut self.hits[from_h..] {
+                    hr.left += left_r.left;
+                    hr.right += left_r.left;
+                }
+                self.content = real;
+                part.place(&buf, left_r.left, 0);
+            }
+            if !right_web {
+                let rw = (right_r.right - right_r.left).max(1);
+                let part = Surface::new(dc, rw, h);
+                let from_h = self.hits.len();
+                self.scroll = 0;
+                self.scroll_max = 0;
+                self.content = RECT { left: 0, right: rw, top: real.top, bottom: real.bottom };
+                self.paint_pane(&part, si);
+                for (hr, _) in &mut self.hits[from_h..] {
+                    hr.left += right_r.left;
+                    hr.right += right_r.left;
+                }
+                self.content = real;
+                self.scroll = saved_scroll;
+                self.scroll_max = saved_max;
+                part.place(&buf, right_r.left, 0);
+            }
+            // Divider strip between panes
+            let c = Canvas::new(&buf);
+            let k = self.col();
+            c.fill(&div_r, k.bar);
+            let g = self.glow(Hit::SplitDivider);
+            let grip = rect(div_r.left + 1, (div_r.top + div_r.bottom - self.s(40)) / 2, (div_r.right - div_r.left - 2).max(2), self.s(40));
+            c.round(&grip, 2, op(lerp(k.hover, self.ac(), 0.35 + g * 0.65)));
+            self.hits.push((div_r, Hit::SplitDivider));
+        } else if !left_web {
             self.scroll_max = 0;
             // A page is always drawn from zero on the left, then moved to the right of the side tab bar.
-            let real = self.content;
-            let part = (side > 0).then(|| Surface::new(dc, real.right - side, h));
+            let part = (side > 0).then(|| Surface::new(dc, (real.right - side).max(1), h));
             let whole = &buf;
-            let buf = part.as_ref().unwrap_or(whole);
+            let target = part.as_ref().unwrap_or(whole);
             self.content = RECT { left: 0, right: real.right - side, ..real };
-            match self.tabs[self.active].page {
-                Page::Home => self.paint_home(buf),
-                Page::Settings => self.paint_settings(buf),
-                Page::Downloads => self.paint_downloads(buf),
-                Page::Player => self.paint_player(buf),
-                Page::Epub => self.paint_epub(buf),
-                Page::Notes => self.paint_notes(buf),
-                Page::Extensions => self.paint_exts(buf),
-                Page::Web if self.tabs[self.active].err.is_some() => {
-                    let (t, u) = self.tabs[self.active].err.unwrap_or_default();
-                    self.paint_error(&Canvas::new(buf), t, u);
-                }
-                Page::Web => {
-                    let c = Canvas::new(buf);
-                    let a = self.content;
-                    c.fill(&a, self.col().page);
-                    let (cx, cy, d) = (a.right / 2, (a.top + a.bottom) / 2, self.s(76));
-                    c.logo(cx - self.s(19), cy - self.s(20), self.s(38));
-                    c.arc(&rect(cx - d / 2, cy - d / 2, d, d), self.s(3), op(self.ac()), self.spin, 100.0);
-                }
-                _ => self.paint_list(buf),
-            }
-            self.paint_bar(buf);
+            self.paint_pane(target, self.active);
             self.content = real;
             if let Some(p) = &part {
                 self.hits.iter_mut().for_each(|(r, _)| (r.left, r.right) = (r.left + side, r.right + side));
@@ -765,11 +860,64 @@ impl App {
             self.paint_chrome(&buf, r.right);
         }
         if side > 0 {
-            let bar = Surface::new(dc, side, r.bottom - top);
+            let bar = Surface::new(dc, side, (r.bottom - top).max(1));
             self.paint_side(&bar, top);
-            bar.copy_to(if web { dc } else { buf.dc }, side_x(0, side, r.right), top);
+            let on_main = left_web || right_web;
+            bar.copy_to(if on_main { dc } else { buf.dc }, side_x(0, side, r.right), top);
         }
-        buf.copy_to(dc, 0, 0);
+        if pal_open {
+            let c = Canvas::new(&buf);
+            self.palette_layout = palette_ui::paint_palette(
+                &c,
+                RECT { left: 0, top, right: r.right, bottom: r.bottom },
+                &self.palette,
+                self.col(),
+                &self.fonts,
+                self.dpi,
+                self.ac(),
+                self.dark,
+                self.set.ui_style,
+            );
+        }
+        if split_pair.is_some() && !pal_open && (left_web || right_web) {
+            // Copy only the non-WebView2 areas to dc so WebView2 stays unobstructed.
+            if top > 0 {
+                let top_buf = Surface::new(dc, r.right, top);
+                unsafe {
+                    let _ = BitBlt(top_buf.dc, 0, 0, r.right, top, Some(buf.dc), 0, 0, SRCCOPY);
+                }
+                top_buf.copy_to(dc, 0, 0);
+            }
+            if let Some((left_r, div_r, right_r)) = split_pair {
+                let div_w = (div_r.right - div_r.left).max(1);
+                let div_h = (div_r.bottom - div_r.top).max(1);
+                let db = Surface::new(dc, div_w, div_h);
+                unsafe {
+                    let _ = BitBlt(db.dc, 0, 0, div_w, div_h, Some(buf.dc), div_r.left, div_r.top, SRCCOPY);
+                }
+                db.copy_to(dc, side_x(div_r.left, div_w, r.right), div_r.top);
+                if !left_web {
+                    let lw = (left_r.right - left_r.left).max(1);
+                    let lh = (left_r.bottom - left_r.top).max(1);
+                    let lb = Surface::new(dc, lw, lh);
+                    unsafe {
+                        let _ = BitBlt(lb.dc, 0, 0, lw, lh, Some(buf.dc), left_r.left, left_r.top, SRCCOPY);
+                    }
+                    lb.copy_to(dc, side_x(left_r.left, lw, r.right), left_r.top);
+                }
+                if !right_web {
+                    let rw = (right_r.right - right_r.left).max(1);
+                    let rh = (right_r.bottom - right_r.top).max(1);
+                    let rb = Surface::new(dc, rw, rh);
+                    unsafe {
+                        let _ = BitBlt(rb.dc, 0, 0, rw, rh, Some(buf.dc), right_r.left, right_r.top, SRCCOPY);
+                    }
+                    rb.copy_to(dc, side_x(right_r.left, rw, r.right), right_r.top);
+                }
+            }
+        } else {
+            buf.copy_to(dc, 0, 0);
+        }
         if self.scroll > self.scroll_max {
             // The page became shorter (a row was deleted, the window grew): paint again at a valid position.
             self.scroll = self.scroll_max;
@@ -1178,6 +1326,7 @@ impl App {
                     Page::Player => "\u{E768}",
                     Page::Epub => "\u{E736}",
                     Page::Notes => "\u{E70B}",
+                    Page::Passwords => "\u{E72E}",
                     Page::Extensions => "\u{EA86}",
                     _ => "",
                 };
@@ -1302,7 +1451,18 @@ impl App {
         if self.wall.as_ref().is_some_and(|(k, s)| *k == key && s.w == w && s.h == h) {
             return;
         }
-        if let Some(i) = key.strip_prefix("file:").and_then(|n| Image::from_file(&self.dir.join(n))) {
+        if let Some(i) = key.strip_prefix("wall:").and_then(|id| {
+            BUILTIN_WALLS.iter().find(|(k, ..)| *k == id).and_then(|(_, _, b)| Image::from_bytes(b))
+        }) {
+            let sf = Surface::new(dc, w, h);
+            let c = Canvas::hq(sf.dc);
+            c.cover(&i, w, h);
+            // Soft readability veil so clock, search bar, and Favorites stay crisp on bright skies like Alpine Dawn.
+            let veil = if key == "wall:alpine-dawn" { 0x46000000 } else { 0x26000000 };
+            c.round(&rect(-9, -9, w + 18, h + 18), 1, veil);
+            drop(c);
+            self.wall = Some((key, sf));
+        } else if let Some(i) = key.strip_prefix("file:").and_then(|n| Image::from_file(&self.dir.join(n))) {
             let sf = Surface::new(dc, w, h);
             let c = Canvas::hq(sf.dc);
             c.cover(&i, w, h);
@@ -1598,12 +1758,18 @@ impl App {
                 lines.last_mut().unwrap().1 = i + 1;
             }
         }
-        let r = self.next(c, f, row + lines.len() as i32 * line + self.s(6));
-        self.row_card(c, RECT { bottom: r.top + row, ..r }, title, sub, f.x + f.w, 0.0);
-        self.last_row.set((r.bottom, 0));
+        let r = self.next(c, f, row + lines.len() as i32 * line + self.s(12));
+        let k = self.col();
+        self.last_row.set((i32::MIN, 0));
+        self.row_card(c, r, "", "", f.x + f.w, 0.0);
+        let cy_top = r.top + row / 2;
+        let l = r.left + s(20);
+        c.text(tr(title), &RECT { left: l, top: cy_top - s(21), right: f.x + f.w - s(16), bottom: cy_top + s(1) }, &self.fonts.bold, k.text, LEFT);
+        c.text(tr(sub), &RECT { left: l, top: cy_top, right: f.x + f.w - s(16), bottom: cy_top + s(20) }, &self.fonts.small, k.dim, LEFT);
         for (n, (from, to)) in lines.into_iter().enumerate() {
             let part = &labels[from..to];
-            let right = f.x + f.x + f.w - self.probe(c, f.x + f.w, part);
+            let seg_w = (f.x + f.w) - self.probe(c, f.x + f.w, part);
+            let right = f.x + self.s(14) + seg_w;
             let cy = r.top + row + n as i32 * line + line / 2 - self.s(4);
             self.segments_from(c, right, cy, part, sel, key, from);
         }
@@ -1676,7 +1842,8 @@ impl App {
 
     /// Wallpapers: three of them, or all when asked for. The one in use is always among them.
     fn set_walls(&mut self, c: &Canvas, buf: &Surface, f: &mut Flow) {
-        let mut texts = scene::NAMES.to_vec();
+        let mut texts: Vec<&str> = BUILTIN_WALLS.iter().map(|w| w.1).collect();
+        texts.extend(scene::NAMES);
         texts.extend(["Wallpaper home page", "Gambar sendiri", "Polos"]);
         if !self.want(f, &texts) {
             return;
@@ -1699,8 +1866,12 @@ impl App {
             OWN_TILE
         } else if self.plain_wall() {
             PLAIN_TILE
+        } else if let Some(id) = self.set.wallpaper.strip_prefix("wall:") {
+            BUILTIN_WALLS.iter().position(|w| w.0 == id).unwrap_or(0)
         } else {
-            (0..OWN_TILE).find(|i| self.set.wallpaper == format!("tema:{i}")).unwrap_or(0)
+            (0..scene::NAMES.len())
+                .find(|i| self.set.wallpaper == format!("tema:{i}"))
+                .map_or(0, |i| BUILTIN_N + i)
         };
         let tiles: Vec<usize> = if self.walls_all { (0..=PLAIN_TILE).collect() } else { vec![0, 1, used.max(2)] };
         let side = beside && !self.walls_all;
@@ -1845,6 +2016,8 @@ impl App {
                 self.group(f, "IDM Accelerator");
                 let seg_sel = DL_SEGMENTS.iter().position(|v| *v == self.set.dl_segments).unwrap_or(3);
                 self.set_pick(c, f, "Parallel connections", "Byte-range workers for dl: links (more connections speed up large files)", &["1", "2", "4", "8", "16"], seg_sel, DL_SEG);
+                let lim_sel = DL_SPEED_LIMITS_KBPS.iter().position(|v| *v == self.set.dl_speed_limit_kbps).unwrap_or(0);
+                self.set_pick(c, f, "Global speed limit", "Cap combined IDM download throughput across all active downloads", &["Unlimited", "512 KB/s", "1 MB/s", "5 MB/s", "10 MB/s"], lim_sel, DL_LIMIT);
                 self.set_toggle(c, f, "Open Downloads on dl: start", "Switch straight to browso://downloads when starting an accelerated download", 20);
                 self.set_toggle(c, f, "Auto-play completed media", "Open finished video and audio downloads in Browso Media Player automatically", 21);
                 self.group(f, "Media Grabber");
@@ -2225,12 +2398,24 @@ impl App {
         c.text(text, &rect(r.left + s(16), r.top + s(94), r.right - r.left - s(32), s(32)), &self.fonts.bold, self.col().dim, CENTER);
     }
 
-    /// Thumbnails of every theme, rebuilt when their size changes.
+    /// Thumbnails of every built-in wallpaper and procedural theme, rebuilt when their size changes.
     pub(super) fn make_thumbs(&mut self, dc: HDC, w: i32, h: i32) {
         if self.thumbs.first().is_none_or(|t| t.w != w || t.h != h) {
-            self.thumbs = (0..scene::NAMES.len())
-                .map(|i| Surface::from_pixels(dc, &scene::render(i, 0.5, 3, w as usize, h as usize), w, h))
+            let mut list: Vec<Surface> = BUILTIN_WALLS
+                .iter()
+                .map(|(_, _, bytes)| {
+                    let sf = Surface::new(dc, w, h);
+                    if let Some(img) = Image::from_bytes(bytes) {
+                        Canvas::hq(sf.dc).cover(&img, w, h);
+                    }
+                    sf
+                })
                 .collect();
+            list.extend(
+                (0..scene::NAMES.len())
+                    .map(|i| Surface::from_pixels(dc, &scene::render(i, 0.5, 3, w as usize, h as usize), w, h)),
+            );
+            self.thumbs = list;
         }
     }
 
@@ -2244,7 +2429,15 @@ impl App {
         let hit = Hit::Set(WALL, i as u8);
         let (last, plain) = (i == OWN_TILE, i == PLAIN_TILE);
         let own = self.set.wallpaper.starts_with("file:");
-        let on = if last { own } else if plain { self.plain_wall() } else { self.set.wallpaper == format!("tema:{i}") };
+        let on = if last {
+            own
+        } else if plain {
+            self.plain_wall()
+        } else if i < BUILTIN_N {
+            self.set.wallpaper == format!("wall:{}", BUILTIN_WALLS[i].0)
+        } else {
+            self.set.wallpaper == format!("tema:{}", i - BUILTIN_N)
+        };
         let g = self.glow(hit);
         if plain {
             c.fill(&r, k.page);
@@ -2272,7 +2465,15 @@ impl App {
             let a = ((g * 255.0) as u32) << 24;
             c.ring(&inset(&r, -s(2)), s(16), s(2), a | ga & 0xffffff, a | gb & 0xffffff);
         }
-        let name = if last { "Gambar sendiri" } else if plain { "Polos" } else { scene::NAMES[i] };
+        let name = if last {
+            "Gambar sendiri"
+        } else if plain {
+            "Polos"
+        } else if i < BUILTIN_N {
+            BUILTIN_WALLS[i].1
+        } else {
+            scene::NAMES[i - BUILTIN_N]
+        };
         c.text(tr(name), &rect(r.left + s(4), r.bottom + s(5), r.right - r.left - s(8), s(24)), &self.fonts.semi, if on { k.text } else { lerp(k.dim, k.text, g) }, LEFT);
         self.hits.push((RECT { bottom: r.bottom + s(28), ..r }, hit));
     }
@@ -2470,7 +2671,8 @@ impl App {
     pub(super) fn set_option(&mut self, key: u8, v: u8) {
         let i = v as usize;
         match key {
-            WALL if i < scene::NAMES.len() => self.handle(Ev::Wallpaper(format!("tema:{i}"))),
+            WALL if i < BUILTIN_N => self.handle(Ev::Wallpaper(format!("wall:{}", BUILTIN_WALLS[i].0))),
+            WALL if i < OWN_TILE => self.handle(Ev::Wallpaper(format!("tema:{}", i - BUILTIN_N))),
             WALL if i == PLAIN_TILE => self.handle(Ev::Wallpaper(PLAIN.into())),
             WALL => self.modals.push(Modal::PickImage),
             ACCENT => {
@@ -2491,6 +2693,10 @@ impl App {
                 self.sync();
             }
             DL_SEG => self.set.dl_segments = DL_SEGMENTS[i.min(DL_SEGMENTS.len() - 1)],
+            DL_LIMIT => {
+                self.set.dl_speed_limit_kbps = DL_SPEED_LIMITS_KBPS[i.min(DL_SPEED_LIMITS_KBPS.len() - 1)];
+                crate::idm::set_speed_limit_kbps(self.set.dl_speed_limit_kbps);
+            }
             PL_VOL => self.set.player_volume = PLAYER_VOLUMES[i.min(PLAYER_VOLUMES.len() - 1)],
             PL_SPD => self.set.player_speed = (i as u8).min(4),
             PL_FIT => self.set.player_fit = (i as u8).min(3),
@@ -2671,6 +2877,8 @@ impl App {
                 }
                 26 => {
                     self.set.dl_segments = 8;
+                    self.set.dl_speed_limit_kbps = 0;
+                    crate::idm::set_speed_limit_kbps(0);
                     self.set.media_grab = true;
                     self.set.dl_show_page = true;
                     self.set.dl_auto_play = false;
@@ -2868,13 +3076,17 @@ impl App {
                     let foot = |glyph, text: &str, ev| Item { look: Look::Foot, ..item(glyph, text, "", Some(ev)) };
                     let mut v = vec![
                         slim("\u{E710}", "Tab baru", Cmd::NewTab),
-                        slim("\u{E768}", "Buka berkas media", Cmd::OpenMedia),
-                        Item { look: Look::Slim, ..item("\u{E768}", "Media Player", "", Some(Ev::OpenMark("browso://player".into()))) },
-                        Item { look: Look::Slim, ..item("\u{E736}", "EPUB Reader", "", Some(Ev::OpenMark("browso://epub".into()))) },
-                        Item { look: Look::Slim, ..item("\u{E70B}", "Notes", "", Some(Ev::OpenMark("browso://notes".into()))) },
                         slim("\u{E727}", "Jendela privat", Cmd::Private),
                         slim("\u{ECAD}", "Tab Bara", Cmd::Burn),
                         slim("\u{E7A7}", "Buka lagi tab tertutup", Cmd::Reopen),
+                        slim("\u{E721}", "Command Palette", Cmd::Palette),
+                        sep(),
+                        Item { look: Look::Half, ..item("\u{E768}", "Media Player", "", Some(Ev::OpenMark("browso://player".into()))) },
+                        Item { look: Look::Half, ..item("\u{E736}", "EPUB Reader", "", Some(Ev::OpenMark("browso://epub".into()))) },
+                        Item { look: Look::Half, ..item("\u{E70B}", "Notes", "", Some(Ev::OpenMark("browso://notes".into()))) },
+                        Item { look: Look::Half, ..item("\u{E72E}", "Passwords", "", Some(Ev::OpenMark("browso://passwords".into()))) },
+                        half("\u{E8E5}", "Buka berkas media", Cmd::OpenMedia),
+                        Item { look: Look::Half, ..item("\u{E737}", if self.split_active().is_some() { "Close split view" } else { "Split view" }, "", Some(Ev::SplitToggle(None))) },
                         sep(),
                         step("\u{E738}", "", Cmd::ZoomOut),
                         step("", &format!("{:.0}%", zoom.unwrap_or(1.0) * 100.0), Cmd::ZoomReset),
@@ -2897,8 +3109,8 @@ impl App {
                         foot("\u{E713}", "Pengaturan", Ev::Cmd(Cmd::Settings)),
                         foot("\u{E7E8}", "Keluar", Ev::Cmd(Cmd::Quit)),
                     ];
-                    self.widen(&mut v, 318);
-                    self.open_menu(v, 318, 1, Some(Hit::Menu));
+                    self.widen(&mut v, 328);
+                    self.open_menu(v, 328, 1, Some(Hit::Menu));
                 }
                 Modal::ProfileMenu => {
                     let cur = self.current_profile();
@@ -2964,6 +3176,10 @@ impl App {
                     }
                     let side = if self.set.side_tabs { "Tab mendatar" } else { "Tab vertikal" };
                     v.push(cmd("\u{E8FD}", side, "", Cmd::SideTabs));
+                    if id != self.tabs[self.active].id {
+                        let lbl = if self.split_tab == Some(id) { "Close split view" } else { "Open in split view" };
+                        v.push(item("\u{E737}", lbl, "", Some(Ev::SplitToggle(Some(id)))));
+                    }
                     let pinned = self.index(id).is_some_and(|i| self.tabs[i].pinned);
                     v.push(item(if pinned { "\u{E77A}" } else { "\u{E718}" }, if pinned { "Lepas sematan" } else { "Sematkan tab" }, "", Some(Ev::Pin(id))));
                     // Ember tabs and private windows must not leave site names in the settings.
@@ -3090,14 +3306,18 @@ impl App {
                 }
                 Modal::WallMenu => {
                     let cur = self.set.wallpaper.clone();
-                    let mut v: Vec<Item> = scene::NAMES
+                    let mut v: Vec<Item> = BUILTIN_WALLS
                         .iter()
-                        .enumerate()
-                        .map(|(i, n)| {
-                            let w = format!("tema:{i}");
-                            Item { look: Look::Row, glyph: "\u{E91B}", text: tr(n).to_string(), key: String::new(), on: cur == w, ev: Some(Ev::Wallpaper(w)) }
+                        .map(|(id, name, _)| {
+                            let w = format!("wall:{id}");
+                            Item { look: Look::Row, glyph: "\u{E91B}", text: (*name).to_string(), key: String::new(), on: cur == w, ev: Some(Ev::Wallpaper(w)) }
                         })
                         .collect();
+                    v.push(sep());
+                    v.extend(scene::NAMES.iter().enumerate().map(|(i, n)| {
+                        let w = format!("tema:{i}");
+                        Item { look: Look::Row, glyph: "\u{E91B}", text: tr(n).to_string(), key: String::new(), on: cur == w, ev: Some(Ev::Wallpaper(w)) }
+                    }));
                     v.push(Item { look: Look::Row, glyph: "\u{E91B}", text: tr("Polos").into(), key: String::new(), on: cur == PLAIN, ev: Some(Ev::Wallpaper(PLAIN.into())) });
                     v.push(sep());
                     v.push(Item { look: Look::Row, glyph: "\u{E8B9}", text: tr("Pilih gambar sendiri").into(), key: String::new(), on: cur.starts_with("file:"), ev: Some(Ev::PickImage) });
@@ -3310,6 +3530,15 @@ impl App {
                 let p = POINT { x: p.x - self.content.left, y: p.y - self.content.top };
                 v.push(row("\u{F2B7}", tr("Terjemahkan teks yang dipilih").into(), "", Some(Ev::TrText(id, part, p))));
             }
+            let clip_text: String = text.chars().take(1000).collect();
+            let tab = &self.tabs[self.active];
+            let clip = notes_clip::ClipPayload {
+                text: clip_text,
+                source_title: tab.label().to_string(),
+                source_url: tab.address().to_string(),
+                kind: "Web",
+            };
+            v.push(row("\u{E70B}", "Save to Browso Notes".into(), "", Some(Ev::ClipToNotes(clip))));
         }
         if id != 0 && link.starts_with("http") {
             v.push(row("\u{E8A7}", tr("Buka di tab baru").into(), "", Some(Ev::OpenTab(id, link.into()))));
@@ -3463,6 +3692,33 @@ impl App {
         out
     }
 
+    /// Dialog for adding a login to the DPAPI Password Vault (`origin`, `user`, masked `pass`).
+    pub(super) fn open_add_vault(&mut self) {
+        let (w, h) = (self.s(430), self.s(296));
+        let mut r = RECT::default();
+        let _ = unsafe { GetWindowRect(self.hwnd, &mut r) };
+        let p = POINT { x: (r.left + r.right - w) / 2, y: (r.top + r.bottom - h) / 2 };
+        let inst = HINSTANCE(unsafe { GetWindowLongPtrW(self.menu, GWLP_HINSTANCE) } as *mut _);
+        let mk = |y: i32, secret: bool| -> HWND {
+            let extra = if secret { ES_PASSWORD as u32 } else { 0 };
+            unsafe {
+                CreateWindowExW(
+                    WINDOW_EX_STYLE(0), w!("EDIT"), None,
+                    WS_CHILD | WS_VISIBLE | WINDOW_STYLE(ES_AUTOHSCROLL as u32 | extra),
+                    self.s(20), y, w - self.s(40), self.s(30),
+                    Some(self.menu), None, Some(inst), None,
+                ).unwrap_or_default()
+            }
+        };
+        let (origin, user, pass) = (mk(self.s(50), false), mk(self.s(120), false), mk(self.s(190), true));
+        for e in [origin, user, pass] {
+            unsafe { SendMessageW(e, WM_SETFONT, Some(WPARAM(self.fonts.ui.0 .0 as usize)), Some(LPARAM(1))); }
+        }
+        [origin, user, pass].into_iter().for_each(crate::edit_side);
+        self.show_pop(Pop { kind: Kind::AddVault { origin, user, pass }, sel: 1, tag: 0, w, h, small: None }, p);
+        let _ = unsafe { SetFocus(Some(origin)) };
+    }
+
     /// Dialog for adding a bookmark by hand: two native EDIT boxes on top of the menu window.
     pub(super) fn open_add_mark(&mut self) {
         let (w, h) = (self.s(430), self.s(226));
@@ -3565,7 +3821,7 @@ impl App {
     fn show_pop(&mut self, pop: Pop, p: POINT) {
         let (w, h) = (pop.w, pop.h);
         // Dialogs with an EDIT box must not capture the mouse, so that the box can be clicked.
-        let grab = !matches!(pop.kind, Kind::AddMark { .. } | Kind::Rename { .. });
+        let grab = !matches!(pop.kind, Kind::AddMark { .. } | Kind::AddVault { .. } | Kind::Rename { .. });
         self.hide_suggest();
         KEYS_WAIT.set(matches!(pop.kind, Kind::Keys { .. }));
         self.pop = Some(pop);
@@ -3595,6 +3851,11 @@ impl App {
                 Kind::AddMark { title, url } => unsafe {
                     let _ = DestroyWindow(*title);
                     let _ = DestroyWindow(*url);
+                },
+                Kind::AddVault { origin, user, pass } => unsafe {
+                    let _ = DestroyWindow(*origin);
+                    let _ = DestroyWindow(*user);
+                    let _ = DestroyWindow(*pass);
                 },
                 Kind::Rename { edit, .. } => unsafe {
                     let _ = DestroyWindow(*edit);
@@ -3684,7 +3945,7 @@ impl App {
                 let b = self.ask_buttons(p);
                 (0..2).find(|i| (*i == 1 || *cancel) && hit(&b[*i as usize], x, y)).unwrap_or(-1)
             }
-            Kind::AddMark { .. } | Kind::Rename { .. } => {
+            Kind::AddMark { .. } | Kind::AddVault { .. } | Kind::Rename { .. } => {
                 let b = self.ask_buttons(p);
                 (0..2).find(|i| hit(&b[*i as usize], x, y)).unwrap_or(-1)
             }
@@ -3806,6 +4067,18 @@ impl App {
                 }
             }
             let _ = unsafe { InvalidateRect(Some(self.menu), None, false) };
+            return;
+        }
+        if let Some(Kind::AddVault { origin, user, pass }) = self.pop.as_ref().map(|p| &p.kind) {
+            let (oe, ue, pe) = (*origin, *user, *pass);
+            if at == 1 {
+                let (o, u, pw) = (win_text(oe), win_text(ue), win_text(pe));
+                if !o.trim().is_empty() && !pw.is_empty() {
+                    self.upsert_vault_login(o.trim().to_string(), u.trim().to_string(), pw);
+                }
+            }
+            self.close_pop();
+            self.pop_closed = None;
             return;
         }
         if let Some(Kind::AddMark { title, url }) = self.pop.as_ref().map(|p| &p.kind) {
@@ -3987,7 +4260,7 @@ impl App {
                     p.sel = i;
                 }
                 Kind::Ask(.., cancel) => p.sel = if *cancel { 1 - p.sel.clamp(0, 1) } else { 1 },
-                Kind::AddMark { .. } | Kind::Rename { .. } => p.sel = 1 - p.sel.clamp(0, 1),
+                Kind::AddMark { .. } | Kind::AddVault { .. } | Kind::Rename { .. } => p.sel = 1 - p.sel.clamp(0, 1),
                 Kind::Keys { act, chord, .. } => {
                     let n = if *chord == keys::ACTS[*act].main { 2 } else { 3 };
                     p.sel = (p.sel + 1).rem_euclid(n);
@@ -4011,7 +4284,19 @@ impl App {
         let k = self.col();
         let s = |v: i32| self.s(v);
         let (ga, gb) = self.grad();
-        c.fill(&rect(0, 0, p.w, p.h), lerp(k.field, k.bar, 0.35));
+        let safari = self.safari_ui();
+        let bg = if safari {
+            if self.dark { lerp(k.bar, k.field, 0.45) } else { lerp(k.field, 0xffffff, 0.65) }
+        } else {
+            lerp(k.field, k.bar, 0.35)
+        };
+        let sep_col = if safari { lerp(bg, k.dim, 0.22) } else { k.hover };
+        c.fill(&rect(0, 0, p.w, p.h), bg);
+        if safari {
+            // Subtle macOS Sequoia popover rim.
+            c.round(&rect(0, 0, p.w, p.h), s(12), op(lerp(bg, k.dim, 0.28)));
+            c.round(&inset(&rect(0, 0, p.w, p.h), 1), s(11), op(bg));
+        }
         match &p.kind {
             Kind::Menu(v) => {
                 let rs = self.menu_rects(v, p.w);
@@ -4036,53 +4321,74 @@ impl App {
                         }
                         Look::Slim | Look::Half => {
                             if on {
-                                c.round(&r, s(9), op(k.hover));
+                                if safari {
+                                    c.round(&inset(&r, s(1)), s(8), op(self.deep()));
+                                } else {
+                                    c.round(&r, s(9), op(k.hover));
+                                }
                             }
-                            c.text(it.glyph, &rect(r.left + s(8), r.top, s(24), s(32)), &self.fonts.icon, if on { self.ac() } else { k.dim }, CENTER);
+                            let icon_fg = if on && safari { 0xffffff } else if on { self.ac() } else { k.dim };
+                            let text_fg = if on && safari { 0xffffff } else { k.text };
+                            let key_fg = if on && safari { 0xe5e7eb } else { k.dim };
+                            c.text(it.glyph, &rect(r.left + s(8), r.top, s(24), s(32)), &self.fonts.icon, icon_fg, CENTER);
                             let key = if it.look == Look::Slim { it.key.as_str() } else { "" };
                             let kw = if key.is_empty() { s(4) } else { c.text_width(key, &self.fonts.small) + s(18) };
-                            c.text(&it.text, &RECT { left: r.left + s(41), right: r.right - kw, ..r }, &self.fonts.ui, k.text, LEFT);
-                            c.text(key, &RECT { right: r.right - s(10), ..r }, &self.fonts.small, k.dim, RIGHT);
+                            c.text(&it.text, &RECT { left: r.left + s(40), right: r.right - kw, ..r }, &self.fonts.ui, text_fg, LEFT);
+                            c.text(key, &RECT { right: r.right - s(10), ..r }, &self.fonts.small, key_fg, RIGHT);
                             continue;
                         }
                         Look::Zoom => {
                             if v[i - 1].look != Look::Zoom {
                                 let end = (i..v.len()).take_while(|j| v[*j].look == Look::Zoom).last().unwrap_or(i);
-                                c.round(&RECT { right: rs[end].right, ..r }, s(9), op(lerp(k.field, k.hover, 0.45)));
-                                c.fill(&rect(rs[end].left, r.top, 1, r.bottom - r.top), k.hover);
+                                let pill_r = RECT { right: rs[end].right, ..r };
+                                if safari {
+                                    c.round(&pill_r, s(15), op(sep_col));
+                                    c.round(&inset(&pill_r, 1), s(14), op(lerp(bg, k.hover, 0.45)));
+                                    c.fill(&rect(rs[end].left, r.top + s(5), 1, (r.bottom - r.top - s(10)).max(1)), sep_col);
+                                } else {
+                                    c.round(&pill_r, s(9), op(lerp(k.field, k.hover, 0.45)));
+                                    c.fill(&rect(rs[end].left, r.top, 1, r.bottom - r.top), k.hover);
+                                }
                                 c.text("\u{E8A3}", &rect(s(14), r.top, s(24), s(30)), &self.fonts.icon, k.dim, CENTER);
-                                c.text(tr("Zoom"), &rect(s(47), r.top, r.left - s(53), s(30)), &self.fonts.ui, k.text, LEFT);
+                                c.text(tr("Zoom"), &rect(s(46), r.top, r.left - s(52), s(30)), &self.fonts.ui, k.text, LEFT);
                             }
                             let live = it.ev.is_some();
                             if on {
-                                c.round(&r, s(9), op(k.hover));
+                                c.round(&inset(&r, s(2)), if safari { s(13) } else { s(9) }, op(if safari { self.deep() } else { k.hover }));
                             }
-                            let fg = if !live { lerp(k.bar, k.dim, 0.5) } else if on { self.ac() } else { k.text };
+                            let fg = if !live { lerp(bg, k.dim, 0.45) } else if on && safari { 0xffffff } else if on { self.ac() } else { k.text };
                             if it.text.is_empty() {
                                 c.text(it.glyph, &r, &self.fonts.icon, fg, CENTER);
                             } else {
-                                c.text(&it.text, &r, &self.fonts.ui, fg, CENTER);
+                                c.text(&it.text, &r, &self.fonts.semi, fg, CENTER);
                             }
                             continue;
                         }
                         Look::Foot => {
-                            if on {
-                                c.round(&r, s(9), op(k.hover));
-                            }
                             if v[i - 1].look == Look::Foot {
-                                c.text(it.glyph, &r, &self.fonts.icon, if on { self.ac() } else { k.text }, CENTER);
+                                if on {
+                                    c.round(&inset(&r, s(2)), if safari { s(14) } else { s(9) }, op(if safari { self.deep() } else { k.hover }));
+                                }
+                                c.text(it.glyph, &r, &self.fonts.icon, if on && safari { 0xffffff } else if on { self.ac() } else { k.text }, CENTER);
                                 continue;
                             }
-                            c.fill(&rect(0, r.top - s(6), p.w, 1), k.hover);
+                            c.fill(&rect(s(14), r.top - s(6), p.w - s(28), 1), sep_col);
+                            if safari {
+                                let chip_bg = if on { self.deep() } else { lerp(bg, k.hover, 0.65) };
+                                c.round(&inset(&r, s(1)), s(14), op(chip_bg));
+                            } else if on {
+                                c.round(&r, s(9), op(k.hover));
+                            }
                             // The selected icon's name, or the selected entry's shortcut, stands here for the moment.
                             let sel = v.get(p.sel.max(0) as usize).filter(|_| p.sel >= 0);
                             let (glyph, text, fg) = match sel {
-                                Some(x) if x.look == Look::Foot => (x.glyph, &x.text, self.ac()),
+                                Some(x) if x.look == Look::Foot => (x.glyph, &x.text, if on && safari { 0xffffff } else { self.ac() }),
                                 Some(x) if x.look == Look::Half && !x.key.is_empty() => (x.glyph, &x.key, k.dim),
-                                _ => (it.glyph, &it.text, self.flame()),
+                                _ => (it.glyph, &it.text, if on && safari { 0xffffff } else { self.flame() }),
                             };
+                            let text_fg = if on && safari { 0xffffff } else { k.text };
                             c.text(glyph, &rect(r.left + s(8), r.top, s(24), s(32)), &self.fonts.icon, fg, CENTER);
-                            c.text(text, &RECT { left: r.left + s(41), ..r }, &self.fonts.ui, k.text, LEFT);
+                            c.text(text, &RECT { left: r.left + s(40), ..r }, &self.fonts.semi, text_fg, LEFT);
                             continue;
                         }
                         Look::Off => {
@@ -4095,7 +4401,7 @@ impl App {
                         Look::Row => {}
                     }
                     if it.text.is_empty() {
-                        c.fill(&rect(s(14), r.top + s(5), p.w - s(28), 1), k.hover);
+                        c.fill(&rect(s(14), r.top + s(5), p.w - s(28), 1), sep_col);
                         continue;
                     }
                     if it.ev.is_none() {
@@ -4112,19 +4418,25 @@ impl App {
                         continue;
                     }
                     if on {
-                        c.round2(&r, s(10), 0x4c << 24 | ga & 0xffffff, 0x24 << 24 | gb & 0xffffff);
+                        if safari {
+                            c.round(&inset(&r, s(1)), s(8), op(self.deep()));
+                        } else {
+                            c.round2(&r, s(10), 0x4c << 24 | ga & 0xffffff, 0x24 << 24 | gb & 0xffffff);
+                        }
                     }
                     let g = rect(r.left + s(7), r.top + s(5), s(28), s(28));
-                    let fg = if on || it.on { self.ac() } else { k.dim };
+                    let fg = if on && safari { 0xffffff } else if on || it.on { self.ac() } else { k.dim };
+                    let text_fg = if on && safari { 0xffffff } else { k.text };
+                    let key_fg = if on && safari { 0xe5e7eb } else { k.dim };
                     match &it.ev {
                         Some(Ev::OpenMark(u)) => self.badge(&c, u, &it.text, g.left + s(5), g.top + s(5), s(18), self.logo(host_of(u)).as_ref()),
                         _ => c.text(it.glyph, &g, &self.fonts.icon, fg, CENTER),
                     }
                     let kw = if it.key.is_empty() { s(12) } else { c.text_width(&it.key, &self.fonts.small) + s(18) };
-                    c.text(&it.text, &RECT { left: r.left + s(44), top: r.top, right: r.right - kw, bottom: r.bottom }, &self.fonts.ui, k.text, LEFT);
-                    c.text(&it.key, &RECT { right: r.right - s(12), ..r }, &self.fonts.small, k.dim, RIGHT);
+                    c.text(&it.text, &RECT { left: r.left + s(44), top: r.top, right: r.right - kw, bottom: r.bottom }, &self.fonts.ui, text_fg, LEFT);
+                    c.text(&it.key, &RECT { right: r.right - s(12), ..r }, &self.fonts.small, key_fg, RIGHT);
                     if it.on {
-                        c.text("\u{E73E}", &rect(r.right - s(34), r.top, s(22), s(38)), &self.fonts.icon, self.ac(), CENTER);
+                        c.text("\u{E73E}", &rect(r.right - s(34), r.top, s(22), s(38)), &self.fonts.icon, if on && safari { 0xffffff } else { self.ac() }, CENTER);
                     }
                 }
             }
@@ -4159,6 +4471,26 @@ impl App {
                         c.round(rect_b, s(19), op(k.hover));
                     }
                     c.text(if i == 1 { ok } else { tr("Batal") }, rect_b, &self.fonts.semi, if i == 1 { 0xffffff } else { k.text }, CENTER);
+                }
+            }
+            Kind::AddVault { .. } => {
+                c.round2(&rect(-s(4), -s(6), p.w + s(8), s(10)), s(2), ga, gb);
+                c.text("Add login", &rect(s(20), s(9), p.w - s(40), s(24)), &self.fonts.title, k.text, LEFT);
+                c.text("Website or origin", &rect(s(22), s(34), p.w - s(40), s(16)), &self.fonts.small, k.dim, LEFT);
+                c.text("Username or email", &rect(s(22), s(104), p.w - s(40), s(16)), &self.fonts.small, k.dim, LEFT);
+                c.text("Password", &rect(s(22), s(174), p.w - s(40), s(16)), &self.fonts.small, k.dim, LEFT);
+                let b = self.ask_buttons(p);
+                for (i, rect_b) in b.iter().enumerate() {
+                    let on = p.sel == i as i32;
+                    if on {
+                        c.round2(&inset(rect_b, -s(3)), s(22), 0x60 << 24 | ga & 0xffffff, 0x60 << 24 | gb & 0xffffff);
+                    }
+                    if i == 1 {
+                        c.round2(rect_b, s(19), ga, gb);
+                    } else {
+                        c.round(rect_b, s(19), op(k.hover));
+                    }
+                    c.text(if i == 1 { "Save" } else { "Cancel" }, rect_b, &self.fonts.semi, if i == 1 { 0xffffff } else { k.text }, CENTER);
                 }
             }
             Kind::AddMark { .. } => {
