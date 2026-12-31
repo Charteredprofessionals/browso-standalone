@@ -280,7 +280,7 @@ fn run_segment(
     if !use_range && !(200..300).contains(&status) {
         return Err("Server returned an error");
     }
-    let mut file: File = OpenOptions::new().write(true).create(true).open(part_path).map_err(|_| "Cannot write temp file")?;
+    let mut file: File = OpenOptions::new().write(true).create(true).truncate(false).open(part_path).map_err(|_| "Cannot write temp file")?;
     file.seek(SeekFrom::Start(start)).map_err(|_| "Seek failed")?;
 
     let mut buf = vec![0u8; 64 * 1024];
@@ -408,7 +408,7 @@ pub fn start(url: String, dir: &str, max_segments: usize) -> Arc<IdmJob> {
             j.set_err(if err == "Canceled" { "Canceled" } else { err });
             return;
         }
-        if let Err(_) = fs::rename(&part, &dest) {
+        if fs::rename(&part, &dest).is_err() {
             // Fallback copy+remove across volumes
             if fs::copy(&part, &dest).is_ok() {
                 let _ = fs::remove_file(&part);

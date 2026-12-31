@@ -250,6 +250,7 @@ fn reading(s: &str) -> DRAW_TEXT_FORMAT {
 }
 
 #[cfg(test)]
+#[allow(clippy::items_after_test_module)]
 mod tests {
     #[test]
     fn arah_teks() {

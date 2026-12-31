@@ -49,9 +49,8 @@ jobs:
       - name: Cache Cargo registry and build artifacts
         uses: Swatinem/rust-cache@v2
 
-      - name: Run Clippy lints (advisory)
+      - name: Run Clippy lints
         shell: pwsh
-        continue-on-error: true
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Build, test, and package release artifacts

@@ -131,6 +131,9 @@ pub fn system_dark() -> bool {
 }
 
 /// Match the window frame with the application theme (title color: Windows 11 only).
+///
+/// # Safety
+/// `hwnd` must be a valid top-level window handle belonging to the current process.
 pub unsafe fn frame_mode(hwnd: HWND, dark: bool, bar: u32) {
     let (on, cap) = (BOOL::from(dark), gfx::cr(bar));
     let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &on as *const _ as *const _, 4);
@@ -776,6 +779,7 @@ fn fit_path(p: &std::path::Path) -> Option<PathBuf> {
 
 /// Dialog for where to save a download, starting from a suggested path. `over`: ask before replacing a file.
 /// `Ok(None)`: the user canceled. `Err`: Windows could not open the dialog.
+#[allow(clippy::result_unit_err)]
 pub fn save_file_as(owner: HWND, start: &std::path::Path, over: bool) -> Result<Option<PathBuf>, ()> {
     let short = fit_path(start).unwrap_or_else(|| start.file_name().unwrap_or_default().into());
     // When the suggested folder is refused, try once more with only the name.

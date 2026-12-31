@@ -1141,7 +1141,7 @@ pub(crate) fn fetch_bytes(src: &Source, url: &str, range: Option<(i64, i64)>, jo
 /// Decrypts an RFC 8216 `METHOD=AES-128` (AES-128-CBC + PKCS#7 padding) payload using Windows CNG.
 fn decrypt_aes128_cbc(ciphertext: &[u8], key: &[u8; 16], iv: &[u8; 16]) -> Fallible<Vec<u8>> {
     use windows::Win32::Security::Cryptography::*;
-    if ciphertext.is_empty() || ciphertext.len() % 16 != 0 {
+    if ciphertext.is_empty() || !ciphertext.len().is_multiple_of(16) {
         return Err(FAILED);
     }
     let mut out = vec![0u8; ciphertext.len()];

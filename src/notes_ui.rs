@@ -403,12 +403,10 @@ impl App {
             OP_EXPORT => {
                 self.export_notebook_html(idx);
             }
-            OP_REMOVE => {
-                if idx < self.notes_lib.len() {
-                    let nb = self.notes_lib.remove(idx);
-                    let _ = std::fs::remove_file(self.notebook_path(&nb.id));
-                    self.save_notes_lib();
-                }
+            OP_REMOVE if idx < self.notes_lib.len() => {
+                let nb = self.notes_lib.remove(idx);
+                let _ = std::fs::remove_file(self.notebook_path(&nb.id));
+                self.save_notes_lib();
             }
             _ => {}
         }

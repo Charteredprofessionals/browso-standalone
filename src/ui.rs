@@ -236,6 +236,7 @@ pub struct Item {
     ev: Option<Ev>,
 }
 
+#[allow(clippy::large_enum_variant)]
 enum Kind {
     Menu(Vec<Item>),
     /// Text, label of the main button, action, and whether there is a Cancel button.
@@ -646,6 +647,7 @@ impl App {
         c.text(tr(sub), &RECT { left: l, top: cy, right: end - s(12), bottom: cy + s(20) }, &self.fonts.small, k.dim, LEFT);
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn badge(&self, c: &Canvas, url: &str, title: &str, x: i32, y: i32, d: i32, icon: Option<&Rc<Image>>) {
         let r = rect(x, y, d, d);
         if let Some(i) = icon {
@@ -738,10 +740,10 @@ impl App {
                 Page::Extensions => self.paint_exts(buf),
                 Page::Web if self.tabs[self.active].err.is_some() => {
                     let (t, u) = self.tabs[self.active].err.unwrap_or_default();
-                    self.paint_error(&Canvas::new(&buf), t, u);
+                    self.paint_error(&Canvas::new(buf), t, u);
                 }
                 Page::Web => {
-                    let c = Canvas::new(&buf);
+                    let c = Canvas::new(buf);
                     let a = self.content;
                     c.fill(&a, self.col().page);
                     let (cx, cy, d) = (a.right / 2, (a.top + a.bottom) / 2, self.s(76));
@@ -821,7 +823,7 @@ impl App {
     }
 
     fn paint_chrome(&mut self, buf: &Surface, w: i32) {
-        let c = Canvas::new(&buf);
+        let c = Canvas::new(buf);
         let k = self.col();
         let dpi = self.dpi;
         let s = move |v: i32| v * dpi / 96;
@@ -1216,7 +1218,7 @@ impl App {
 
     /// The side tab bar, drawn on its own canvas that starts at `dy`.
     fn paint_side(&mut self, buf: &Surface, dy: i32) {
-        let c = Canvas::new(&buf);
+        let c = Canvas::new(buf);
         let k = self.col();
         let dpi = self.dpi;
         let s = move |v: i32| v * dpi / 96;
@@ -1336,7 +1338,7 @@ impl App {
         } else {
             self.prepare_wall(buf.dc, w, h);
         }
-        let c = Canvas::new(&buf);
+        let c = Canvas::new(buf);
         match &self.wall {
             _ if plain => c.fill(&self.content, k.page),
             Some((_, sf)) if sf.w == w && sf.h == h => sf.copy_to(buf.dc, 0, top),
@@ -1411,7 +1413,7 @@ impl App {
         let tiles = entries(&self.marks, "");
         let n = if self.part(TILES) { tiles.len().min(12) } else { 0 };
         let per = ((w - s(20)) / s(108)).clamp(1, 6) as usize;
-        for i in 0..n {
+        for (i, entry) in tiles.iter().copied().enumerate().take(n) {
             let row = i / per;
             let cols = per.min(n - row * per) as i32;
             let x = (w - cols * s(108)) / 2 + (i % per) as i32 * s(108);
@@ -1419,7 +1421,7 @@ impl App {
             if r.bottom > top + h {
                 break;
             }
-            let (name, hit) = match tiles[i] {
+            let (name, hit) = match entry {
                 Entry::Folder(i, _) => (&self.marks[i].folder, Hit::Folder(i)),
                 Entry::Mark(i) => (&self.marks[i].title, Hit::Mark(i)),
                 Entry::Up => continue,
@@ -1438,14 +1440,14 @@ impl App {
                 }
                 c.round(&tile, squircle, if plain { op(k.field) } else { 0xff2a2130 });
             }
-            self.mark_badge(&c, tiles[i], tile.left + s(17), tile.top + s(17), s(30));
+            self.mark_badge(&c, entry, tile.left + s(17), tile.top + s(17), s(30));
             shadow(name, rect(x + s(4), r.top + s(74), s(100), s(22)), &self.fonts.small);
             self.hits.push((r, hit));
         }
 
         // macOS Sequoia Privacy Report glass card on the New Tab page in Safari style
         if self.safari_ui() && self.part(CHIPS) {
-            let rows = if n == 0 { 0 } else { (n + per - 1) / per };
+            let rows = n.div_ceil(per);
             let pr_w = (w - s(40)).min(s(560));
             let pr_x = (w - pr_w) / 2;
             let pr_y = (b.bottom + s(32) + rows as i32 * s(108)).min(top + h - s(142));
@@ -1557,6 +1559,7 @@ impl App {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn set_button(&mut self, c: &Canvas, f: &mut Flow, title: &str, sub: &str, label: &str, id: u8, main: bool) {
         if self.want(f, &[title, sub, label]) {
             let r = self.next(c, f, self.s(60));
@@ -2015,7 +2018,7 @@ impl App {
     }
 
     fn paint_settings(&mut self, buf: &Surface) {
-        let c = Canvas::new(&buf);
+        let c = Canvas::new(buf);
         let k = self.col();
         let dpi = self.dpi;
         let s = move |v: i32| v * dpi / 96;
@@ -2361,6 +2364,7 @@ impl App {
         if self.set.own_search().is_some() { ENGINES.len() } else { self.set.engine }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn pick_row(&mut self, c: &Canvas, r: RECT, title: &str, sub: &str, labels: &[&str], sel: usize, key: u8) {
         let right = r.right - self.s(18);
         let l = self.probe(c, right, labels);
@@ -2648,7 +2652,7 @@ impl App {
     // ---- history, bookmarks, memory ----
 
     fn paint_list(&mut self, buf: &Surface) {
-        let c = Canvas::new(&buf);
+        let c = Canvas::new(buf);
         let k = self.col();
         let dpi = self.dpi;
         let s = move |v: i32| v * dpi / 96;
@@ -4083,17 +4087,17 @@ impl App {
                 c.text(head, &rect(s(20), s(9), p.w - s(40), s(24)), &self.fonts.title, k.text, LEFT);
                 c.text(label, &rect(s(22), s(34), p.w - s(40), s(16)), &self.fonts.small, k.dim, LEFT);
                 let b = self.ask_buttons(p);
-                for i in 0..2 {
+                for (i, rect_b) in b.iter().enumerate() {
                     let on = p.sel == i as i32;
                     if on {
-                        c.round2(&inset(&b[i], -s(3)), s(22), 0x60 << 24 | ga & 0xffffff, 0x60 << 24 | gb & 0xffffff);
+                        c.round2(&inset(rect_b, -s(3)), s(22), 0x60 << 24 | ga & 0xffffff, 0x60 << 24 | gb & 0xffffff);
                     }
                     if i == 1 {
-                        c.round2(&b[i], s(19), ga, gb);
+                        c.round2(rect_b, s(19), ga, gb);
                     } else {
-                        c.round(&b[i], s(19), op(k.hover));
+                        c.round(rect_b, s(19), op(k.hover));
                     }
-                    c.text(if i == 1 { ok } else { tr("Batal") }, &b[i], &self.fonts.semi, if i == 1 { 0xffffff } else { k.text }, CENTER);
+                    c.text(if i == 1 { ok } else { tr("Batal") }, rect_b, &self.fonts.semi, if i == 1 { 0xffffff } else { k.text }, CENTER);
                 }
             }
             Kind::AddMark { .. } => {
@@ -4102,17 +4106,17 @@ impl App {
                 c.text(tr("Nama"), &rect(s(22), s(34), p.w - s(40), s(16)), &self.fonts.small, k.dim, LEFT);
                 c.text(tr("Alamat"), &rect(s(22), s(104), p.w - s(40), s(16)), &self.fonts.small, k.dim, LEFT);
                 let b = self.ask_buttons(p);
-                for i in 0..2 {
+                for (i, rect_b) in b.iter().enumerate() {
                     let on = p.sel == i as i32;
                     if on {
-                        c.round2(&inset(&b[i], -s(3)), s(22), 0x60 << 24 | ga & 0xffffff, 0x60 << 24 | gb & 0xffffff);
+                        c.round2(&inset(rect_b, -s(3)), s(22), 0x60 << 24 | ga & 0xffffff, 0x60 << 24 | gb & 0xffffff);
                     }
                     if i == 1 {
-                        c.round2(&b[i], s(19), ga, gb);
+                        c.round2(rect_b, s(19), ga, gb);
                     } else {
-                        c.round(&b[i], s(19), op(k.hover));
+                        c.round(rect_b, s(19), op(k.hover));
                     }
-                    c.text(tr(if i == 1 { "Simpan" } else { "Batal" }), &b[i], &self.fonts.semi, if i == 1 { 0xffffff } else { k.text }, CENTER);
+                    c.text(tr(if i == 1 { "Simpan" } else { "Batal" }), rect_b, &self.fonts.semi, if i == 1 { 0xffffff } else { k.text }, CENTER);
                 }
             }
             Kind::Keys { act, chord, note } => {
@@ -4151,20 +4155,20 @@ impl App {
                 self.chip(&c, s(22), s(24) + s(22), s(44), if ev.is_some() { "\u{E7BA}" } else { "\u{E946}" });
                 c.para(text, &RECT { left: s(84), top: s(30), right: p.w - s(24), bottom: p.h - s(66) }, &self.fonts.bold, k.text);
                 let b = self.ask_buttons(p);
-                for i in 0..2 {
+                for (i, rect_b) in b.iter().enumerate() {
                     if i == 0 && !cancel {
                         continue;
                     }
                     let on = p.sel == i as i32;
                     if on {
-                        c.round2(&inset(&b[i], -s(3)), s(22), 0x60 << 24 | ga & 0xffffff, 0x60 << 24 | gb & 0xffffff);
+                        c.round2(&inset(rect_b, -s(3)), s(22), 0x60 << 24 | ga & 0xffffff, 0x60 << 24 | gb & 0xffffff);
                     }
                     if i == 1 {
-                        c.round2(&b[i], s(19), ga, gb);
+                        c.round2(rect_b, s(19), ga, gb);
                     } else {
-                        c.round(&b[i], s(19), op(k.hover));
+                        c.round(rect_b, s(19), op(k.hover));
                     }
-                    c.text(tr(if i == 1 { ok } else { "Batal" }), &b[i], &self.fonts.semi, if i == 1 { 0xffffff } else { k.text }, CENTER);
+                    c.text(tr(if i == 1 { ok } else { "Batal" }), rect_b, &self.fonts.semi, if i == 1 { 0xffffff } else { k.text }, CENTER);
                 }
             }
         }

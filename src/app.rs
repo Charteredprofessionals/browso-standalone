@@ -321,6 +321,7 @@ pub enum Ev {
 }
 
 /// A file the user is asked to place.
+#[allow(clippy::large_enum_variant)]
 pub enum Save {
     File(engine::DlAsk),
     /// From the media menu, with its cookies and whether it may be listed on disk.
@@ -2610,11 +2611,9 @@ impl App {
             }
             Ev::UrlEnter => {
                 let t = self.edit_text();
-                if !t.trim().is_empty() {
-                    if !self.typed_dns(&t) {
-                        let u = self.filled().unwrap_or_else(|| store::resolve(&t, self.set.search_base()));
-                        self.navigate(&u);
-                    }
+                if !t.trim().is_empty() && !self.typed_dns(&t) {
+                    let u = self.filled().unwrap_or_else(|| store::resolve(&t, self.set.search_base()));
+                    self.navigate(&u);
                 }
             }
             Ev::EditMenu => {

@@ -93,7 +93,7 @@ impl EpubBook {
         let mut cover_href_prop: Option<String> = None;
 
         for tag in iter_tags(&opf_xml) {
-            let name = local_name(&tag.name);
+            let name = local_name(tag.name);
             if name == "meta" && cover_id.is_none() {
                 if tag.attr("name").is_some_and(|n| n.eq_ignore_ascii_case("cover")) {
                     if let Some(c) = tag.attr("content") {
@@ -146,7 +146,7 @@ impl EpubBook {
         // 5. Parse spine order
         let mut spine_ids = Vec::new();
         for tag in iter_tags(&opf_xml) {
-            let name = local_name(&tag.name);
+            let name = local_name(tag.name);
             if name == "spine" && ncx_path.is_none() {
                 if let Some(toc_id) = tag.attr("toc") {
                     if let Some(m) = manifest.get(&toc_id) {
@@ -280,7 +280,7 @@ impl EpubBook {
                     let start = floor_char_boundary(text, pos.saturating_sub(36));
                     let end = ceil_char_boundary(text, (pos + q.len() + 64).min(text.len()));
                     let mut snip = text[start..end].trim().to_string();
-                    if start > 0 { snip.insert_str(0, "…"); }
+                    if start > 0 { snip.insert(0, '…'); }
                     if end < text.len() { snip.push('…'); }
                     hits.push(SearchHit {
                         chapter_idx: idx,

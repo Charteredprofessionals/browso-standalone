@@ -36,6 +36,7 @@ impl Info {
     }
 }
 
+#[allow(clippy::large_enum_variant)]
 pub enum Msg {
     /// The old web engine has stopped; the new one may start.
     EngineOff,
