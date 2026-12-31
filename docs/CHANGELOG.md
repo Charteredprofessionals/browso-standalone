@@ -1,0 +1,31 @@
+# Changelog — Browso
+
+All notable changes to the standalone Browso browser are documented here.
+
+---
+
+## [1.3.0] — 2027-01-01
+
+**Release:** https://github.com/Charteredprofessionals/browso-standalone/releases/tag/v1.3.0  
+**Website:** https://charteredprofessionals.github.io/browso-standalone/
+
+### Added
+- **Safari / macOS Sequoia Default UI Style:** Set `Safari` (`ui_style = 2`) as the default alongside `Minimal` and `Classic`. Redesigned **Settings → Appearance** with top `Color mode` + `UI style` grouped card, 12 circular accent dots inside an inset card, grouped `Wallpaper` card, and rounded-square sidebar icon badges.
+- **Upgraded Settings (14 Sections, 4 Groups):** Added dedicated **Translation**, **Media Player**, **EPUB Reader**, and **Notes** sections plus upgraded **Downloads** (IDM `1–16` parallel connections, `dl:` auto-open, auto-play completed media, Media Grabber toggle). All new `Settings` fields use `#[serde(default)]` with backward-compatibility tests.
+- **Whole-Site Auto-Translate:** Persistent default target language across 22 languages; translates main pages, subpages, and dynamic SPA updates automatically, silently skips pages whose `<html lang>` already matches, and adds **Always translate** / **Never translate** domain lists (with subdomain matching) in both Settings and the toolbar Translate menu.
+- **Pure-Rust EPUB 2.0/3.0 Reader (`browso://epub`):** Zero-HTML native Canvas bookshelf and paginated reader with cover art extraction, Apple Books two-page spread, Serif/Sans/Mono typography, Unicode/Devanagari shaping, TOC, bookmarks, progress persistence, and full-text search.
+- **Browso Notes (`browso://notes`):** Hybrid native Canvas shelf (~1 MB RAM idle) + trimmed English/OS-emoji workspace (`assets/notes.zip`, down from 5.7 MB raw) with live 5-theme sync, silent auto-save (`● Saved`), 9 database views, formulas, Mermaid, LaTeX, built-in page templates, `My templates` (`Weekly meeting notes`), and `/templates` slash command.
+- **Media Grabber & Player Enhancements:** RFC 8216 `AES-128` HLS decryption via Windows CNG (DRM still strictly rejected), pure-Rust non-DRM MPEG-DASH (`.mpd`) downloader & fMP4 muxer, accurate `MP4`/`HLS`/`DASH` badge pill, and unified query params (`volume`, `speed`, `fit`, `loop`, `autoplay`).
+- **3-Page Public Website (`website/`):** Live GitHub Pages site (`index.html`, `guide.html`, `privacy.html`) featuring real `1440×860` v1.3.0 screenshots, whole-site live theming (`site.css` + `theme.js`), 4 interactive feature demos, plain-English feature grid, and "Before you install" FAQ.
+
+### Changed & Improved
+- **Latency & Workerization:** Replaced per-request translation threads with a bounded 4-worker FIFO pool (`browso-tr-0..3`, queue cap `64`) and moved JSON writes onto a coalescing background `browso-persist` worker flushed cleanly on exit.
+- **Branding & Copy:** Renamed `Ember tab` / `Ember tabs` to **`Ephemeral tab` / `Ephemeral tabs`** across English UI strings and docs; updated default download directory to `Browso Downloads`; fixed `update.rs::SETUP` from `Madify-Setup.exe` to `Browso-Setup.exe`.
+- **Workspace & Bundle Size:** Removed dead `assets/epub/index.html`, `assets/player.html`, `browso-workspace.zip`, `offidia.html`, and `legacy-v1/target/` (**~808 MB** freed); deduplicated embedded assets in `setup/build.rs` and `build.ps1` (**−41%** `Browso-Setup.exe`, **−44%** `Browso-Portable.zip`).
+- **Strict Clippy & CI:** Resolved all 41 Clippy lints across 12 Rust files and enforced strict `cargo clippy --workspace --all-targets -- -D warnings` on GitHub Actions; fixed `SHA256SUMS.txt` verification parsing in `.github/workflows/ci.yml`; verified **95/95** unit tests + **5/5** OAuth Worker tests.
+
+### Fixed
+- `ui.rs` `UI_STYLE` handler now calls `self.sync()` immediately so the native Win32 `Edit` box repositions into/out of the Safari capsule on the same click.
+- `dl.rs::dl_poll()` properly clears finished IDM jobs and ignores canceled-download failure toasts.
+- `engine.rs` registers `*.mpd*` in `AddWebResourceRequestedFilter` so live DASH streams are grabbed.
+- `browso-notes.js` caches HTML and uses a stable `virtualMtime` so auto-save settles cleanly on **`● Saved`**.

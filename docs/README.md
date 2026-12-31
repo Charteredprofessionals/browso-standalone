@@ -1,6 +1,20 @@
 # Browso Standalone App — Documentation Index
 
-> **Active codebase (v1.3.0):** See **[../README.md](../README.md)** and **[ARCHITECTURE.md](ARCHITECTURE.md)** for the current `src/` + `setup/` + `assets/` architecture, workerization design, and build commands.  
+## Active Documentation (Browso v1.3.0)
+
+| Document | Purpose |
+|---|---|
+| **[../README.md](../README.md)** | Project overview, badges, live links, internal pages, build commands |
+| **[ARCHITECTURE.md](ARCHITECTURE.md)** | Active `src/` + `setup/` + `assets/` + `website/` topology, workerization, 14 Settings sections, security & CI |
+| **[CHANGELOG.md](CHANGELOG.md)** | Full v1.3.0 release notes (features, workerization, cleanup, fixes) |
+| **[Live Website](https://charteredprofessionals.github.io/browso-standalone/)** | 3-page product site with real v1.3.0 screenshots & whole-site live theming |
+| **[User Guide](https://charteredprofessionals.github.io/browso-standalone/guide.html)** | Install/SHA-256 verification, `dl:`/`dns:`, Auto-Translate, Player, EPUB, Notes, shortcuts |
+| **[Privacy Policy](https://charteredprofessionals.github.io/browso-standalone/privacy.html)** | Plain-English local-first privacy promise |
+
+---
+
+## Historical v1 Blueprints (`legacy-v1/`)
+
 > The numbered documents `01-*.md`–`09-*.md` below are retained as historical v1 multi-crate blueprints (corresponding to `legacy-v1/`).
 
 **Target Release (Historical v1 Blueprint):** Browso v1.0.0 (Greenfield Standalone Windows Desktop App)  
