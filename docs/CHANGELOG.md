@@ -4,6 +4,22 @@ All notable changes to the standalone Browso browser are documented here.
 
 ---
 
+## [1.4.1] — 2027-01-01
+
+**Release:** https://github.com/Charteredprofessionals/browso-standalone/releases/tag/v1.4.1  
+**Website:** https://charteredprofessionals.github.io/browso-standalone/
+
+### Added
+- **Dual-Engine Screen Recorder (`browso://recorder`):** Combines a pure-Rust zero-ffmpeg H.264 `.mp4` engine (`src/recorder.rs`, Win32 GDI `BitBlt` + `Win32_Media_MediaFoundation` `IMFSinkWriter`, `30`/`60 FPS`, `4`/`8`/`16 Mbps`, multi-monitor, cursor overlay) with an origin-gated WebView2 `getDisplayMedia` + `MediaRecorder` mini-app (`assets/recorder/`, `https://recorder.browso.local`) supporting tab/window/screen capture, system audio + microphone mixing, and chunked `.webm` streaming directly into Browso Downloads and `browso://player`.
+
+### Fixed
+- **Chrome-Style Split View:** Fixed `paint_pane()` (`src/ui.rs`) so inactive split panes bind `self.active` to their own tab index (resolving mismatched `History`/`Memory`/`Bookmarks` content); added `30px` per-pane Chrome-style header strips with `2px` active focus indicator, `⇄` Swap sides, `×` Close split, and stationary focus switching (`split_flipped` in `src/app.rs`).
+
+### Changed
+- **Website (`website/`):** Updated `index.html`, `guide.html`, and `privacy.html` to `v1.4.1` with fresh screenshots (`Aurora Glass` New Tab, `Screen Recorder`, `Chrome Split View`, `Command Palette`, `Password Vault`, and `Appearance` wallpaper picker).
+
+---
+
 ## [1.4.0] — 2027-01-01
 
 **Release:** https://github.com/Charteredprofessionals/browso-standalone/releases/tag/v1.4.0  

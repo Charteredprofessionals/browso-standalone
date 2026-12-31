@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Browso Guide — Install, Tips, Shortcuts &amp; Built-In Apps</title>
-  <meta name="description" content="Complete user guide for Browso v1.3.0: installing and SHA-256 verification, dl: and dns: prefixes, Auto-Translate, Media Player, EPUB Reader, Browso Notes, and keyboard shortcuts." />
+  <meta name="description" content="Complete user guide for Browso v1.4.1: installing and SHA-256 verification, Screen Recorder, Split View, Command Palette (Ctrl+K), Password Vault, Auto-Translate, Media Player, EPUB Reader, Browso Notes, and shortcuts." />
   <link rel="stylesheet" href="site.css" />
   <script src="theme.js"></script>
 </head>
@@ -19,14 +19,14 @@
         <a href="privacy.html">Privacy</a>
         <a href="https://github.com/Charteredprofessionals/browso-standalone">GitHub</a>
       </nav>
-      <a class="nav-cta" href="https://github.com/Charteredprofessionals/browso-standalone/releases/download/v1.3.0/Browso-Setup.exe">Download</a>
+      <a class="nav-cta" href="https://github.com/Charteredprofessionals/browso-standalone/releases/download/v1.4.1/Browso-Setup.exe">Download</a>
     </div>
   </header>
 
   <main>
     <section class="doc-hero">
       <div class="container">
-        <div class="kicker">User Handbook &middot; v1.3.0</div>
+        <div class="kicker">User Handbook &middot; v1.4.1</div>
         <h1>Browso Guide.</h1>
         <p>Everything you need to install, verify, customize, and get the most out of Browso on Windows 10 and 11.</p>
       </div>
@@ -38,14 +38,14 @@
       <div class="doc-card">
         <p style="margin-bottom:8px"><strong>Verify SHA-256 in PowerShell before running:</strong></p>
         <code>Get-FileHash .\Browso-Setup.exe -Algorithm SHA256</code>
-        <p style="margin-top:8px;margin-bottom:0">Compare the hash with <a class="link-accent" href="https://github.com/Charteredprofessionals/browso-standalone/releases/download/v1.3.0/SHA256SUMS.txt">SHA256SUMS.txt</a> on the release page. Because Browso is not code-signed yet, Windows SmartScreen may ask you to click <strong>More info &rarr; Run anyway</strong>.</p>
+        <p style="margin-top:8px;margin-bottom:0">Compare the hash with <a class="link-accent" href="https://github.com/Charteredprofessionals/browso-standalone/releases/download/v1.4.1/SHA256SUMS.txt">SHA256SUMS.txt</a> on the release page. Because Browso is not code-signed yet, Windows SmartScreen may ask you to click <strong>More info &rarr; Run anyway</strong>.</p>
       </div>
 
       <h2>2. Quick Address Bar Prefixes</h2>
       <ul>
         <li><strong><code>dl:&lt;url&gt;</code></strong> — Starts an IDM-style multi-segment download immediately (uses your configured 1–16 connections in <strong>Settings &rarr; Downloads</strong>).</li>
         <li><strong><code>dns:&lt;url&gt;</code></strong> — Switches to a custom DNS-over-HTTPS (DoH) resolver straight from the address bar.</li>
-        <li><strong><code>browso://home</code></strong>, <strong><code>settings</code></strong>, <strong><code>downloads</code></strong>, <strong><code>player</code></strong>, <strong><code>epub</code></strong>, <strong><code>notes</code></strong>, <strong><code>history</code></strong>, <strong><code>bookmarks</code></strong>, <strong><code>extensions</code></strong>, <strong><code>memory</code></strong> — Open any built-in page instantly.</li>
+        <li><strong><code>browso://home</code></strong>, <strong><code>settings</code></strong>, <strong><code>downloads</code></strong>, <strong><code>player</code></strong>, <strong><code>recorder</code></strong>, <strong><code>passwords</code></strong>, <strong><code>epub</code></strong>, <strong><code>notes</code></strong>, <strong><code>history</code></strong>, <strong><code>bookmarks</code></strong>, <strong><code>extensions</code></strong>, <strong><code>memory</code></strong> — Open any built-in page instantly.</li>
       </ul>
 
       <h2>3. Auto-Translate Websites</h2>
@@ -83,10 +83,19 @@
         <li><strong>UI styles:</strong> Switch between <strong>Safari</strong> (default), <strong>Minimal</strong>, and <strong>Classic</strong> anytime under <strong>Settings &rarr; Appearance</strong>.</li>
       </ul>
 
-      <h2>8. Keyboard Shortcuts</h2>
+      <h2>8. Screen Recorder, Split View, Command Palette &amp; Password Vault</h2>
+      <ul>
+        <li><strong>Screen Recorder (<code>browso://recorder</code>):</strong> Choose <strong>Record MP4</strong> for pure-Rust H.264 Media Foundation capture (30/60 FPS, Standard/High/Ultra, multi-monitor, cursor toggle) or <strong>Web Recorder</strong> (<code>recorder.browso.local</code>) for tab/window/screen capture with system audio + mic mixing. Saved recordings open immediately in <code>browso://player</code>.</li>
+        <li><strong>Chrome-Style Split View:</strong> Toggle from the <code>&vellip;</code> menu, tab right-click menu, or <code>Ctrl+K</code>. Features a <code>30px</code> per-pane header with active focus bar, <code>&#8644;</code> Swap sides, <code>&times;</code> Close split, and a draggable divider.</li>
+        <li><strong>Command Palette (<code>Ctrl+K</code>):</strong> Fuzzy-search open tabs, actions, Settings sections, EPUBs, Notes, bookmarks, history, plus <code>dl:</code>, <code>dns:</code>, and <code>&gt;</code> command mode.</li>
+        <li><strong>Password Vault (<code>browso://passwords</code>):</strong> Local Windows DPAPI-encrypted vault with live search, masked/revealed passwords, one-click copy, CSV import, and a native masked <strong>Add Login</strong> dialog.</li>
+      </ul>
+
+      <h2>9. Keyboard Shortcuts</h2>
       <table class="kbd-table">
         <thead><tr><th>Action</th><th>Shortcut</th></tr></thead>
         <tbody>
+          <tr><td>Command Palette</td><td><code>Ctrl+K</code></td></tr>
           <tr><td>Focus address bar</td><td><code>Ctrl+L</code></td></tr>
           <tr><td>New tab / Close tab</td><td><code>Ctrl+T</code> / <code>Ctrl+W</code></td></tr>
           <tr><td>Reopen closed tab</td><td><code>Ctrl+Shift+T</code></td></tr>
@@ -112,7 +121,7 @@
       <div class="foot-links">
         <a href="index.html">Home</a>
         <a href="privacy.html">Privacy</a>
-        <a href="https://github.com/Charteredprofessionals/browso-standalone/releases/tag/v1.3.0">Releases</a>
+        <a href="https://github.com/Charteredprofessionals/browso-standalone/releases/tag/v1.4.1">Releases</a>
         <a href="https://github.com/Charteredprofessionals/browso-standalone/issues">Report a problem</a>
       </div>
     </div>
