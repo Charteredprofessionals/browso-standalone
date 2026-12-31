@@ -1,721 +1,426 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-mode="dark" data-style="safari">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Browso v1.3.0 — Native Windows Browser, IDM Downloader, Media Player, EPUB Reader &amp; Notes</title>
-  <meta name="description" content="Browso v1.3.0: a fast, self-contained native Windows browser built in Rust, Win32/GDI+, and WebView2 with an IDM-style downloader, HLS (AES-128) &amp; DASH media player, pure-Rust EPUB reader, local-first Notes, and whole-site Auto-Translate." />
-  <style>
-    :root {
-      --apple-blue: #0071e3;
-      --apple-blue-hover: #0077ed;
-      --apple-link: #2997ff;
-      --black: #000000;
-      --ink-dark: #161617;
-      --card-dark: #1d1d1f;
-      --light-bg: #f5f5f7;
-      --white: #ffffff;
-      --text-on-dark: #f5f5f7;
-      --muted-on-dark: #86868b;
-      --text-on-light: #1d1d1f;
-      --muted-on-light: #6e6e73;
-      --font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", system-ui, sans-serif;
-      --ease: cubic-bezier(0.22, 1, 0.36, 1);
-      --preview-accent: #2563eb;
-      --preview-accent-end: #06b6d4;
-    }
-
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    html { scroll-behavior: smooth; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
-    body {
-      font-family: var(--font);
-      background: var(--black);
-      color: var(--text-on-dark);
-      line-height: 1.47;
-      overflow-x: hidden;
-    }
-    a { color: inherit; text-decoration: none; }
-    code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 0.9em; }
-
-    /* Frosted global nav */
-    .global-nav {
-      position: fixed; top: 0; left: 0; right: 0; z-index: 100;
-      height: 48px;
-      background: rgba(22, 22, 23, 0.78);
-      backdrop-filter: saturate(180%) blur(20px);
-      -webkit-backdrop-filter: saturate(180%) blur(20px);
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-    }
-    .nav-inner {
-      max-width: 1080px; height: 100%; margin: 0 auto; padding: 0 22px;
-      display: flex; align-items: center; justify-content: space-between;
-    }
-    .nav-logo {
-      font-size: 18px; font-weight: 600; letter-spacing: -0.025em;
-      display: inline-flex; align-items: center; gap: 9px;
-    }
-    .nav-logo-badge {
-      width: 22px; height: 22px; border-radius: 6px;
-      background: linear-gradient(135deg, #2563eb, #06b6d4);
-      display: grid; place-items: center; font-size: 13px; font-weight: 700; color: #fff;
-    }
-    .nav-links {
-      display: flex; align-items: center; gap: 24px;
-      font-size: 12px; color: rgba(245, 245, 247, 0.8); letter-spacing: -0.01em;
-    }
-    .nav-links a:hover { color: #fff; }
-    .nav-cta {
-      font-size: 12px; font-weight: 500;
-      background: var(--apple-blue); color: #fff;
-      padding: 5px 14px; border-radius: 980px;
-      transition: background 0.2s ease;
-    }
-    .nav-cta:hover { background: var(--apple-blue-hover); }
-
-    /* Shared layout */
-    .container { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
-    .container-wide { max-width: 1200px; margin: 0 auto; padding: 0 24px; }
-    .reveal {
-      opacity: 0; transform: translateY(26px);
-      transition: opacity 0.8s var(--ease), transform 0.8s var(--ease);
-    }
-    .reveal.visible { opacity: 1; transform: translateY(0); }
-
-    /* Chapter 1: Hero */
-    .hero {
-      padding: 124px 0 92px;
-      text-align: center;
-      background:
-        radial-gradient(ellipse 72% 42% at 50% 10%, rgba(41, 151, 255, 0.22), transparent 70%),
-        radial-gradient(ellipse 46% 35% at 50% 60%, rgba(100, 210, 255, 0.10), transparent 70%),
-        var(--black);
-    }
-    .eyebrow {
-      font-size: 18px; font-weight: 600; letter-spacing: -0.015em;
-      color: var(--text-on-dark); margin-bottom: 10px;
-    }
-    .eyebrow span { color: var(--apple-link); }
-    .hero h1 {
-      font-size: clamp(44px, 7.2vw, 82px);
-      font-weight: 700;
-      line-height: 1.04;
-      letter-spacing: -0.042em;
-      max-width: 920px;
-      margin: 0 auto 20px;
-      background: linear-gradient(180deg, #ffffff 30%, #a1a1a6 100%);
-      -webkit-background-clip: text;
-      background-clip: text;
-      color: transparent;
-    }
-    .hero-sub {
-      font-size: clamp(18px, 2.2vw, 23px);
-      font-weight: 400;
-      color: var(--muted-on-dark);
-      max-width: 720px;
-      margin: 0 auto 30px;
-      letter-spacing: -0.015em;
-      line-height: 1.4;
-    }
-    .cta-row {
-      display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center;
-      gap: 18px; margin-bottom: 16px;
-    }
-    .hero-meta {
-      font-size: 12px; color: var(--muted-on-dark); margin-bottom: 52px;
-    }
-    .btn-pill {
-      display: inline-flex; align-items: center; justify-content: center;
-      padding: 12px 24px; border-radius: 980px;
-      font-size: 15px; font-weight: 500; letter-spacing: -0.01em;
-      background: var(--apple-blue); color: #fff;
-      transition: background 0.2s ease, transform 0.2s ease;
-    }
-    .btn-pill:hover { background: var(--apple-blue-hover); transform: scale(1.02); }
-    .btn-ghost {
-      display: inline-flex; align-items: center; justify-content: center;
-      padding: 11px 22px; border-radius: 980px;
-      font-size: 15px; font-weight: 500;
-      background: rgba(255,255,255,0.08); color: #f5f5f7;
-      border: 1px solid rgba(255,255,255,0.14);
-      transition: background 0.2s ease;
-    }
-    .btn-ghost:hover { background: rgba(255,255,255,0.14); }
-    .link-chevron {
-      font-size: 16px; font-weight: 400; color: var(--apple-link);
-      display: inline-flex; align-items: center; gap: 4px;
-    }
-    .link-chevron:hover { text-decoration: underline; }
-
-    /* Hardware-framed real screenshot showcase */
-    .showcase-tabs {
-      display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 6px;
-      padding: 5px; border-radius: 980px; margin-bottom: 18px;
-      background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.1);
-    }
-    .shell-tab {
-      padding: 7px 16px; border: none; background: transparent; cursor: pointer;
-      color: #a1a1a6; font-size: 13px; font-weight: 500; border-radius: 980px;
-      white-space: nowrap; font-family: var(--font);
-      transition: all 0.2s ease;
-    }
-    .shell-tab:hover { color: #f5f5f7; background: rgba(255,255,255,0.06); }
-    .shell-tab.active {
-      background: var(--apple-blue); color: #ffffff;
-      box-shadow: 0 4px 14px rgba(0, 113, 227, 0.35);
-    }
-    .stage-frame {
-      max-width: 1020px; margin: 0 auto;
-      border-radius: 20px;
-      padding: 8px;
-      background: linear-gradient(180deg, rgba(255,255,255,0.18), rgba(255,255,255,0.05));
-      box-shadow: 0 40px 100px rgba(0, 0, 0, 0.85), 0 0 80px rgba(41, 151, 255, 0.16);
-    }
-    .shot-stage {
-      border-radius: 13px; overflow: hidden;
-      background: #0d1017; border: 1px solid rgba(255,255,255,0.08);
-      line-height: 0;
-    }
-    .shot-img {
-      display: none; width: 100%; height: auto;
-      animation: fadeIn 0.28s var(--ease);
-    }
-    .shot-img.active { display: block; }
-    @keyframes fadeIn { from { opacity: 0.2; transform: scale(0.995); } to { opacity: 1; transform: scale(1); } }
-    .shot-caption {
-      margin-top: 14px; font-size: 13px; color: var(--muted-on-dark);
-      min-height: 20px;
-    }
-
-    /* Chapter 2: Bento Grid on Dark */
-    .chapter-dark { padding: 112px 0; background: var(--black); }
-    .chapter-title {
-      font-size: clamp(32px, 4.8vw, 54px);
-      font-weight: 700; letter-spacing: -0.035em; line-height: 1.08;
-      margin-bottom: 16px;
-    }
-    .chapter-lead {
-      font-size: clamp(17px, 2.1vw, 21px); color: var(--muted-on-dark);
-      max-width: 720px; letter-spacing: -0.015em; margin-bottom: 48px;
-    }
-    .bento { display: grid; grid-template-columns: repeat(12, 1fr); gap: 18px; }
-    .bento-card {
-      background: var(--ink-dark);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      border-radius: 24px; padding: 32px 30px;
-      display: flex; flex-direction: column; justify-content: space-between;
-      min-height: 240px;
-      transition: transform 0.35s var(--ease), border-color 0.35s var(--ease);
-    }
-    .bento-card:hover { transform: translateY(-4px); border-color: rgba(255, 255, 255, 0.18); }
-    .span-7 { grid-column: span 7; }
-    .span-5 { grid-column: span 5; }
-    .span-6 { grid-column: span 6; }
-    .span-4 { grid-column: span 4; }
-    .bento-kicker {
-      font-size: 12px; font-weight: 600; color: var(--muted-on-dark);
-      letter-spacing: 0.02em; margin-bottom: 10px;
-    }
-    .bento-stat {
-      font-size: clamp(42px, 5.5vw, 64px); font-weight: 700; letter-spacing: -0.04em; line-height: 1;
-      background: linear-gradient(120deg, #ffffff, #64d2ff);
-      -webkit-background-clip: text; background-clip: text; color: transparent;
-      margin-bottom: 12px;
-    }
-    .bento-card h3 { font-size: 23px; font-weight: 600; letter-spacing: -0.025em; margin-bottom: 8px; line-height: 1.2; }
-    .bento-card p { font-size: 15px; color: var(--muted-on-dark); line-height: 1.5; }
-
-    /* Chapter 3: Light Surface Theme & UI Style Studio */
-    .chapter-light { padding: 112px 0; background: var(--light-bg); color: var(--text-on-light); }
-    .chapter-light .chapter-lead { color: var(--muted-on-light); }
-    .studio-panel {
-      background: var(--white); border-radius: 26px; padding: 38px;
-      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.06);
-      display: grid; grid-template-columns: 1.05fr 1.15fr; gap: 36px; align-items: center;
-    }
-    .studio-controls h3 { font-size: 25px; font-weight: 600; letter-spacing: -0.025em; margin-bottom: 8px; }
-    .studio-controls p { font-size: 14px; color: var(--muted-on-light); margin-bottom: 20px; }
-    .ctrl-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted-on-light); margin-bottom: 8px; }
-    .seg-control {
-      display: inline-flex; flex-wrap: wrap; gap: 2px;
-      background: #e8e8ed; padding: 4px; border-radius: 980px; margin-bottom: 18px;
-    }
-    .seg-btn {
-      border: none; background: transparent; padding: 6px 14px; border-radius: 980px;
-      font-size: 12px; font-weight: 500; color: var(--text-on-light); cursor: pointer;
-      font-family: var(--font); transition: background 0.2s ease, box-shadow 0.2s ease;
-    }
-    .seg-btn.active { background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.12); font-weight: 600; }
-    .swatches { display: flex; flex-wrap: wrap; gap: 9px; }
-    .swatch {
-      width: 28px; height: 28px; border-radius: 50%; border: 2.5px solid transparent;
-      cursor: pointer; transition: transform 0.2s var(--ease);
-    }
-    .swatch:hover { transform: scale(1.12); }
-    .swatch.active { border-color: var(--text-on-light); transform: scale(1.08); }
-
-    .mini-preview {
-      border-radius: 20px; padding: 24px; min-height: 270px;
-      background: #0d1017; color: #f5f5f7;
-      border: 1px solid rgba(0,0,0,0.1);
-      display: flex; flex-direction: column; justify-content: space-between;
-      transition: background 0.25s ease, color 0.25s ease, border-radius 0.25s ease;
-    }
-    .mini-preview.mode-light { background: #f4f6fb; color: #111827; border-color: #d2d9e7; }
-    .mini-preview.mode-sepia { background: #f4ecd8; color: #3f3224; border-color: #d8ccb0; }
-    .mini-preview.mode-nordic { background: #2e3440; color: #eceff4; border-color: #4c566a; }
-    .mini-preview.mode-oled { background: #000000; color: #ffffff; border-color: #222838; }
-    .mini-preview.style-minimal { border-radius: 8px; }
-    .mini-preview.style-safari { border-radius: 18px; }
-    .mini-card {
-      padding: 16px; border-radius: 12px;
-      background: rgba(128,128,128,0.1); border: 1px solid rgba(128,128,128,0.18);
-    }
-    .mini-preview.style-minimal .mini-card { border-radius: 6px; background: transparent; }
-    .mini-preview.style-safari .mini-card { border-radius: 14px; }
-    .mini-top { display: flex; align-items: center; gap: 8px; }
-    .mini-pill {
-      padding: 6px 14px; border-radius: 980px; font-size: 12px; font-weight: 600;
-      background: linear-gradient(120deg, var(--preview-accent), var(--preview-accent-end));
-      color: #fff;
-    }
-    .mini-preview.style-minimal .mini-pill { border-radius: 6px; background: var(--preview-accent); }
-    .mini-bar { height: 7px; border-radius: 980px; background: rgba(128,128,128,0.22); overflow: hidden; margin-top: 14px; }
-    .mini-bar > div { width: 74%; height: 100%; background: linear-gradient(90deg, var(--preview-accent), var(--preview-accent-end)); }
-
-    /* Chapter 4: Built-In Engines & Apps */
-    .chapter-deep { padding: 112px 0; background: #0a0a0c; }
-    .split-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; }
-    .feature-slab {
-      background: linear-gradient(180deg, #161618 0%, #111113 100%);
-      border: 1px solid rgba(255,255,255,0.08);
-      border-radius: 26px; padding: 36px 32px;
-    }
-    .feature-slab h3 { font-size: 25px; font-weight: 600; letter-spacing: -0.025em; margin-bottom: 10px; }
-    .feature-slab p { font-size: 15px; color: var(--muted-on-dark); margin-bottom: 20px; }
-    .check-list { list-style: none; display: grid; gap: 9px; font-size: 14px; color: #d2d2d7; }
-    .check-list li::before { content: "✓ "; color: var(--apple-link); font-weight: 700; margin-right: 6px; }
-
-    /* Chapter 5: Downloads + Tech Specs */
-    .dl-grid {
-      display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 44px;
-    }
-    .dl-card {
-      background: var(--white); border-radius: 20px; padding: 26px 24px;
-      border: 1px solid rgba(0,0,0,0.06);
-      box-shadow: 0 10px 30px rgba(0,0,0,0.04);
-      display: flex; flex-direction: column; justify-content: space-between;
-    }
-    .dl-card h4 { font-size: 19px; font-weight: 600; margin-bottom: 6px; }
-    .dl-card .size { font-size: 12px; font-weight: 600; color: var(--apple-blue); margin-bottom: 10px; }
-    .dl-card p { font-size: 13px; color: var(--muted-on-light); margin-bottom: 18px; line-height: 1.45; }
-    .dl-card a {
-      display: inline-flex; justify-content: center; padding: 9px 16px; border-radius: 980px;
-      background: var(--apple-blue); color: #fff; font-size: 13px; font-weight: 500;
-    }
-    .dl-card a:hover { background: var(--apple-blue-hover); }
-
-    .specs-grid { border-top: 1px solid #d2d2d7; margin-top: 24px; }
-    .spec-row {
-      display: grid; grid-template-columns: 230px 1fr; gap: 24px;
-      padding: 20px 0; border-bottom: 1px solid #d2d2d7;
-    }
-    .spec-label { font-size: 14px; font-weight: 600; color: var(--text-on-light); }
-    .spec-val { font-size: 14px; color: var(--muted-on-light); line-height: 1.55; }
-    .terminal {
-      margin-top: 36px; background: #1d1d1f; color: #f5f5f7;
-      border-radius: 18px; padding: 24px 26px;
-      font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 13px; line-height: 1.6;
-      overflow-x: auto;
-    }
-    .terminal .dim { color: #86868b; }
-
-    footer {
-      background: var(--light-bg); color: var(--muted-on-light);
-      border-top: 1px solid #d2d2d7; padding: 28px 0 42px; font-size: 12px;
-    }
-    .foot-inner { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px; }
-    .foot-links { display: flex; flex-wrap: wrap; gap: 20px; }
-    .foot-links a:hover { color: var(--text-on-light); text-decoration: underline; }
-
-    @media (max-width: 860px) {
-      .nav-links { display: none; }
-      .span-7, .span-5, .span-6, .span-4 { grid-column: span 12; }
-      .studio-panel, .split-2, .spec-row, .dl-grid, .vp-spread, .vp-notes { grid-template-columns: 1fr; }
-      .vp-spread-r { border-left: none; padding-left: 0; border-top: 1px solid rgba(74,59,44,0.14); padding-top: 16px; }
-      .vp-notes-side { border-right: none; padding-right: 0; border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 12px; }
-    }
-  </style>
+  <title>Browso — One lightweight Windows browser, everything built in</title>
+  <meta name="description" content="A 6.6 MB native Windows browser written in Rust — with an IDM-style downloader, HLS/DASH media player, pure-Rust EPUB reader, offline Notes, and whole-site Auto-Translate." />
+  <link rel="stylesheet" href="site.css" />
+  <script src="theme.js"></script>
 </head>
 <body>
   <header class="global-nav">
     <div class="nav-inner">
-      <a class="nav-logo" href="#"><span class="nav-logo-badge">B</span>Browso</a>
+      <a class="nav-logo" href="index.html"><span class="nav-logo-badge">B</span>Browso</a>
       <nav class="nav-links">
-        <a href="#performance">Performance</a>
-        <a href="#design">Design</a>
-        <a href="#engines">Apps &amp; Engines</a>
-        <a href="#download">Download</a>
-        <a href="#specs">Specs</a>
+        <a href="#features">Features</a>
+        <a href="#themes">Themes</a>
+        <a href="#faq">FAQ</a>
+        <a href="guide.html">Guide</a>
+        <a href="https://github.com/Charteredprofessionals/browso-standalone">GitHub</a>
       </nav>
-      <a class="nav-cta" href="https://github.com/Charteredprofessionals/browso-standalone/releases/tag/v1.3.0">Download v1.3.0</a>
+      <a class="nav-cta" href="https://github.com/Charteredprofessionals/browso-standalone/releases/download/v1.3.0/Browso-Setup.exe">Download</a>
     </div>
   </header>
 
   <main>
-    <!-- Chapter 1: Hero -->
+    <!-- Hero -->
     <section class="hero">
       <div class="container">
-        <div class="eyebrow">Browso <span>v1.3.0</span></div>
-        <h1>Fast by architecture.<br/>Complete by design.</h1>
-        <p class="hero-sub">A self-contained native Windows browser built in Rust, Win32/GDI+, and WebView2 — with an IDM-style downloader, HLS (AES-128) &amp; DASH player, pure-Rust EPUB reader, local-first Notes, and whole-site Auto-Translate.</p>
+        <div class="eyebrow">Browso <span>v1.3.0</span> &middot; Free &amp; Open Source</div>
+        <h1>One lightweight browser.<br/>Everything built in.</h1>
+        <p class="hero-sub">A 6.6 MB native Windows browser written in Rust — with an IDM-style downloader, HLS/DASH media player, pure-Rust EPUB reader, offline Notes, and whole-site Auto-Translate.</p>
         <div class="cta-row">
-          <a class="btn-pill" href="https://github.com/Charteredprofessionals/browso-standalone/releases/download/v1.3.0/Browso-Setup.exe">Download Installer (7.0 MB)</a>
-          <a class="btn-ghost" href="https://github.com/Charteredprofessionals/browso-standalone/releases/tag/v1.3.0">All v1.3.0 Downloads</a>
-          <a class="link-chevron" href="https://github.com/Charteredprofessionals/browso-standalone">GitHub &rsaquo;</a>
+          <a class="btn-primary" href="https://github.com/Charteredprofessionals/browso-standalone/releases/download/v1.3.0/Browso-Setup.exe">Download for Windows (7.0 MB)</a>
+          <a class="btn-secondary" href="#download">All downloads</a>
+          <a class="link-accent" href="guide.html">Read the guide &rsaquo;</a>
         </div>
-        <div class="hero-meta">Windows 10/11 x64 &middot; Per-user install (no admin required) &middot; MIT License &middot; 95/95 tests &amp; strict Clippy clean</div>
+        <div class="hero-meta">Windows 10 &amp; 11 (x64) &middot; No admin rights needed &middot; MIT License</div>
 
-        <div class="showcase-tabs reveal" role="tablist" aria-label="Browso v1.3.0 actual interface screenshots">
-          <button class="shell-tab active" data-shot="home" data-cap="Actual screenshot &middot; browso://home &mdash; Safari style, Living Crater wallpaper, squircle Favorites &amp; Privacy Report glass card (1 MB idle)">New Tab</button>
-          <button class="shell-tab" data-shot="downloads" data-cap="Actual screenshot &middot; browso://downloads &mdash; IDM-style download manager with + New URL, Play, Open &amp; Folder controls">Downloads</button>
-          <button class="shell-tab" data-shot="player" data-cap="Actual screenshot &middot; browso://player &mdash; Native Rust Media Player shelf supporting MP4, HLS (AES-128), DASH &amp; subtitles">Media Player</button>
-          <button class="shell-tab" data-shot="epub" data-cap="Actual screenshot &middot; browso://epub &mdash; Pure-Rust zero-HTML EPUB 2.0/3.0 bookshelf with reading progress">EPUB Reader</button>
-          <button class="shell-tab" data-shot="notes" data-cap="Actual screenshot &middot; browso://notes &mdash; Local-first Browso Notes shelf with .html import &amp; export">Notes</button>
-          <button class="shell-tab" data-shot="settings" data-cap="Actual screenshot &middot; browso://settings &mdash; 14 organized sections across Everyday, Built-in Apps, Protection &amp; More">Settings</button>
+        <div class="showcase-tabs reveal" role="tablist" aria-label="Actual Browso v1.3.0 screenshots">
+          <button class="shell-tab active" data-shot="home" data-cap="New Tab (browso://home) &mdash; Safari glass style, Living Crater wallpaper, Favorites &amp; Privacy Report">New Tab</button>
+          <button class="shell-tab" data-shot="downloads" data-cap="Downloads (browso://downloads) &mdash; IDM-style multi-segment manager with Play, Open &amp; Folder controls">Downloads</button>
+          <button class="shell-tab" data-shot="player" data-cap="Media Player (browso://player) &mdash; Instant 1 MB shelf for MP4, HLS (AES-128), DASH &amp; subtitles">Media Player</button>
+          <button class="shell-tab" data-shot="epub" data-cap="EPUB Reader (browso://epub) &mdash; Pure-Rust bookshelf with saved reading progress">EPUB Reader</button>
+          <button class="shell-tab" data-shot="notes" data-cap="Notes (browso://notes) &mdash; Local-first workspace with .html import &amp; export">Notes</button>
+          <button class="shell-tab" data-shot="settings" data-cap="Settings (browso://settings) &mdash; macOS Sequoia / Safari style with 14 organized sections &amp; 12 accent colors">Settings</button>
         </div>
 
         <div class="stage-frame reveal">
           <div class="shot-stage">
-            <img class="shot-img active" id="shot-home" src="screenshots/home.png" alt="Browso v1.3.0 New Tab page in Safari style with Crater wallpaper, Favorites, and Privacy Report" width="1440" height="860" />
-            <img class="shot-img" id="shot-downloads" src="screenshots/downloads.png" alt="Browso v1.3.0 Downloads page with Play, Open, Folder, and New URL buttons" loading="lazy" width="1440" height="860" />
-            <img class="shot-img" id="shot-player" src="screenshots/player.png" alt="Browso v1.3.0 native Media Player shelf with MP4, HLS, and DASH badges" loading="lazy" width="1440" height="860" />
-            <img class="shot-img" id="shot-epub" src="screenshots/epub.png" alt="Browso v1.3.0 pure-Rust EPUB Reader bookshelf" loading="lazy" width="1440" height="860" />
-            <img class="shot-img" id="shot-notes" src="screenshots/notes.png" alt="Browso v1.3.0 local-first Browso Notes shelf" loading="lazy" width="1440" height="860" />
-            <img class="shot-img" id="shot-settings" src="screenshots/settings.png" alt="Browso v1.3.0 Settings with 14 sections, 12 accent themes, and wallpapers" loading="lazy" width="1440" height="860" />
+            <img class="shot-img active" id="shot-home" src="screenshots/home.png" alt="Browso v1.3.0 New Tab page" width="1440" height="860" />
+            <img class="shot-img" id="shot-downloads" src="screenshots/downloads.png" alt="Browso v1.3.0 Downloads page" loading="lazy" width="1440" height="860" />
+            <img class="shot-img" id="shot-player" src="screenshots/player.png" alt="Browso v1.3.0 Media Player shelf" loading="lazy" width="1440" height="860" />
+            <img class="shot-img" id="shot-epub" src="screenshots/epub.png" alt="Browso v1.3.0 EPUB Reader shelf" loading="lazy" width="1440" height="860" />
+            <img class="shot-img" id="shot-notes" src="screenshots/notes.png" alt="Browso v1.3.0 Notes shelf" loading="lazy" width="1440" height="860" />
+            <img class="shot-img" id="shot-settings" src="screenshots/settings.png" alt="Browso v1.3.0 Safari-style Settings" loading="lazy" width="1440" height="860" />
           </div>
         </div>
-        <div class="shot-caption" id="shot-caption">Actual screenshot &middot; browso://home &mdash; Safari style, Living Crater wallpaper, squircle Favorites &amp; Privacy Report glass card (1 MB idle)</div>
+        <div class="shot-caption" id="shot-caption">New Tab (browso://home) &mdash; Safari glass style, Living Crater wallpaper, Favorites &amp; Privacy Report</div>
       </div>
     </section>
 
-    <!-- Chapter 2: Performance & Workerization Bento Grid -->
-    <section class="chapter-dark" id="performance">
-      <div class="container-wide">
-        <div class="reveal">
-          <h2 class="chapter-title">Workerized core.<br/>Zero UI stutter.</h2>
-          <p class="chapter-lead">Self-contained in a single 6.6 MB executable, with dedicated background workers keeping every click, toggle, and page load instantaneous.</p>
-        </div>
-
-        <div class="bento">
-          <div class="bento-card span-7 reveal">
-            <div>
-              <div class="bento-kicker">NATIVE RUST CANVAS &middot; ZERO WEBVIEW OVERHEAD</div>
-              <div class="bento-stat">1 MB</div>
-              <h3>Idle RAM on built-in app shelves.</h3>
-            </div>
-            <p><code>browso://player</code>, <code>browso://epub</code>, and <code>browso://notes</code> render natively on Browso’s double-buffered GDI+ canvas until you open a stream or notebook. Inactive web tabs suspend automatically via WebView2 <code>TrySuspend</code>.</p>
-          </div>
-
-          <div class="bento-card span-5 reveal">
-            <div>
-              <div class="bento-kicker">IDM WINHTTP ENGINE</div>
-              <div class="bento-stat">1–16&times;</div>
-              <h3>Parallel Range segments.</h3>
-            </div>
-            <p>Configure connection count right inside <strong>Settings &rarr; Downloads</strong>. Downloads write straight to exact byte offsets of a <code>.part</code> file with pause, resume, cancel, and speed metering.</p>
-          </div>
-
-          <div class="bento-card span-5 reveal">
-            <div>
-              <div class="bento-kicker">BACKGROUND PERSIST WORKER</div>
-              <h3>Non-blocking atomic JSON saves.</h3>
-            </div>
-            <p><code>browso-persist</code> coalesces duplicate writes off the UI thread and swaps <code>.tmp</code> files atomically, flushing cleanly on quit, <code>WM_ENDSESSION</code>, and window destroy.</p>
-          </div>
-
-          <div class="bento-card span-7 reveal">
-            <div>
-              <div class="bento-kicker">BOUNDED TRANSLATION WORKER POOL</div>
-              <h3>Auto-Translate entire websites seamlessly.</h3>
-            </div>
-            <p>A 4-worker FIFO pool (<code>browso-tr-0..3</code>) powers whole-site automatic translation across <strong>22 languages</strong> — translating main pages, subpages, and dynamic SPA updates while silently skipping pages whose <code>&lt;html lang&gt;</code> already matches your default language.</p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Chapter 3: Light Surface Theme & UI Style Studio -->
-    <section class="chapter-light" id="design">
+    <!-- Whole-Site Live Theme & Style Bar -->
+    <section class="section section-alt" id="themes">
       <div class="container">
         <div class="reveal">
-          <h2 class="chapter-title">Three UI styles.<br/>Six color modes.</h2>
-          <p class="chapter-lead">Switch live between <strong>Classic</strong>, <strong>Minimal</strong> (Notes editorial), and <strong>Safari</strong> (macOS Sequoia frosted glass) — paired with 6 color modes and 12 accent themes.</p>
+          <div class="kicker">Live Theme Studio</div>
+          <h2 class="section-title">Three styles. Twelve themes. Whole site.</h2>
+          <p class="section-lead">Pick a style, color mode, or accent below — this entire website (plus the Guide and Privacy pages) updates with it, just like Browso itself.</p>
         </div>
 
-        <div class="studio-panel reveal">
-          <div class="studio-controls">
-            <h3>Live Style &amp; Theme Studio</h3>
-            <p>Every internal page, Settings panel, EPUB Reader, Media Player, and Browso Notes notebook syncs instantaneously.</p>
-
-            <div class="ctrl-label">UI Style</div>
-            <div class="seg-control" id="style-group">
-              <button class="seg-btn" data-style="classic">Classic</button>
-              <button class="seg-btn" data-style="minimal">Minimal</button>
-              <button class="seg-btn active" data-style="safari">Safari</button>
+        <div class="theme-bar reveal">
+          <div class="theme-row">
+            <div>
+              <div class="theme-label">UI Style</div>
+              <div class="seg">
+                <button data-style="classic">Classic</button>
+                <button data-style="minimal">Minimal</button>
+                <button data-style="safari">Safari</button>
+              </div>
             </div>
-
-            <div class="ctrl-label">Color Mode</div>
-            <div class="seg-control" id="mode-group">
-              <button class="seg-btn" data-mode="light">Light</button>
-              <button class="seg-btn" data-mode="sepia">Sepia</button>
-              <button class="seg-btn" data-mode="nordic">Nordic</button>
-              <button class="seg-btn active" data-mode="dark">Dark</button>
-              <button class="seg-btn" data-mode="oled">Oled</button>
+            <div>
+              <div class="theme-label">Color Mode</div>
+              <div class="seg">
+                <button data-mode="light">Light</button>
+                <button data-mode="sepia">Sepia</button>
+                <button data-mode="nordic">Nordic</button>
+                <button data-mode="dark">Dark</button>
+                <button data-mode="oled">Oled</button>
+              </div>
             </div>
-
-            <div class="ctrl-label">Accent Theme (12)</div>
+          </div>
+          <div>
+            <div class="theme-label">Accent Theme (12)</div>
             <div class="swatches">
-              <button class="swatch" title="Fire" data-a="#e02a55" data-b="#ffa63a" style="background:linear-gradient(135deg,#e02a55,#ffa63a)"></button>
-              <button class="swatch" title="Purple" data-a="#7c3aed" data-b="#ec4899" style="background:linear-gradient(135deg,#7c3aed,#ec4899)"></button>
-              <button class="swatch active" title="Ocean" data-a="#2563eb" data-b="#06b6d4" style="background:linear-gradient(135deg,#2563eb,#06b6d4)"></button>
-              <button class="swatch" title="Forest" data-a="#10b981" data-b="#84cc16" style="background:linear-gradient(135deg,#10b981,#84cc16)"></button>
-              <button class="swatch" title="Gold" data-a="#d97706" data-b="#facc15" style="background:linear-gradient(135deg,#d97706,#facc15)"></button>
-              <button class="swatch" title="Rose" data-a="#e11d48" data-b="#fb7185" style="background:linear-gradient(135deg,#e11d48,#fb7185)"></button>
-              <button class="swatch" title="Ice" data-a="#0ea5e9" data-b="#bae6fd" style="background:linear-gradient(135deg,#0ea5e9,#bae6fd)"></button>
-              <button class="swatch" title="Neon" data-a="#d946ef" data-b="#22d3ee" style="background:linear-gradient(135deg,#d946ef,#22d3ee)"></button>
-              <button class="swatch" title="Sunset" data-a="#f97316" data-b="#9333ea" style="background:linear-gradient(135deg,#f97316,#9333ea)"></button>
-              <button class="swatch" title="Matcha" data-a="#65a30d" data-b="#d9f99d" style="background:linear-gradient(135deg,#65a30d,#d9f99d)"></button>
-              <button class="swatch" title="Coffee" data-a="#78350f" data-b="#d6a57a" style="background:linear-gradient(135deg,#78350f,#d6a57a)"></button>
-              <button class="swatch" title="Graphite" data-a="#64748b" data-b="#cbd5e1" style="background:linear-gradient(135deg,#64748b,#cbd5e1)"></button>
-            </div>
-          </div>
-
-          <div class="mini-preview style-safari" id="mini-preview">
-            <div class="mini-top">
-              <span class="mini-pill" id="preview-name">Ocean &middot; Dark &middot; Safari</span>
-              <span style="font-size:12px;opacity:.65;margin-left:auto">browso://settings</span>
-            </div>
-            <div class="mini-card">
-              <div style="font-size:19px;font-weight:600;letter-spacing:-0.02em;margin-bottom:6px">14 Organized Settings Sections</div>
-              <div style="font-size:13px;opacity:.75">Grouped under Everyday, Built-in Apps, Protection, and More — with live search and zero restart needed for UI style switches.</div>
-              <div class="mini-bar"><div></div></div>
+              <button class="swatch" title="Fire" data-accent="Fire" style="background:linear-gradient(135deg,#e02a55,#ffa63a)"></button>
+              <button class="swatch" title="Purple" data-accent="Purple" style="background:linear-gradient(135deg,#7c3aed,#ec4899)"></button>
+              <button class="swatch" title="Ocean" data-accent="Ocean" style="background:linear-gradient(135deg,#2563eb,#06b6d4)"></button>
+              <button class="swatch" title="Forest" data-accent="Forest" style="background:linear-gradient(135deg,#10b981,#84cc16)"></button>
+              <button class="swatch" title="Gold" data-accent="Gold" style="background:linear-gradient(135deg,#d97706,#facc15)"></button>
+              <button class="swatch" title="Rose" data-accent="Rose" style="background:linear-gradient(135deg,#e11d48,#fb7185)"></button>
+              <button class="swatch" title="Ice" data-accent="Ice" style="background:linear-gradient(135deg,#0ea5e9,#7dd3fc)"></button>
+              <button class="swatch" title="Neon" data-accent="Neon" style="background:linear-gradient(135deg,#d946ef,#22d3ee)"></button>
+              <button class="swatch" title="Sunset" data-accent="Sunset" style="background:linear-gradient(135deg,#f97316,#9333ea)"></button>
+              <button class="swatch" title="Matcha" data-accent="Matcha" style="background:linear-gradient(135deg,#65a30d,#bef264)"></button>
+              <button class="swatch" title="Coffee" data-accent="Coffee" style="background:linear-gradient(135deg,#78350f,#d6a57a)"></button>
+              <button class="swatch" title="Graphite" data-accent="Graphite" style="background:linear-gradient(135deg,#64748b,#cbd5e1)"></button>
             </div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Chapter 4: Built-In Engines & Apps -->
-    <section class="chapter-deep" id="engines">
+    <!-- 4 Signature Interactive Cards -->
+    <section class="section" id="features">
       <div class="container">
         <div class="reveal">
-          <h2 class="chapter-title">Four built-in engines.<br/>One compact app.</h2>
-          <p class="chapter-lead">Built from scratch in Rust with zero cloud lock-in and direct integration across the toolbar, Downloads, and Settings.</p>
+          <div class="kicker">Only in Browso</div>
+          <h2 class="section-title">Built-in tools you usually install separately.</h2>
+          <p class="section-lead">Try each feature interactively below. Everything runs locally on your Windows PC with no Browso account or subscription.</p>
         </div>
 
-        <div class="split-2">
-          <div class="feature-slab reveal">
-            <div class="bento-kicker">IDM ACCELERATOR &middot; BROWSO://DOWNLOADS</div>
-            <h3>Multi-Segment Download Manager</h3>
-            <p>Accelerate HTTP/HTTPS downloads straight from the address bar via <code>dl:&lt;url&gt;</code> or the toolbar grabber.</p>
-            <ul class="check-list">
-              <li>Configurable <code>1, 2, 4, 8, or 16</code> parallel WinHTTP range workers</li>
-              <li>Pause, resume, cancel &amp; live per-segment progress blocks</li>
-              <li>Custom download folder &amp; optional ask-before-save prompt</li>
-              <li>Optional auto-play of completed audio/video in Media Player</li>
-            </ul>
-          </div>
+        <div class="cards-2">
+          <!-- 1. Auto-Translate -->
+          <article class="card reveal">
+            <div>
+              <h3>Auto-Translate Entire Websites</h3>
+              <p>Choose your default language once across 22 languages. Every main page, subpage, and scrolling update translates smoothly — while pages already in your language stay untouched.</p>
+            </div>
+            <div class="demo-box">
+              <div class="demo-controls">
+                <button class="chip-btn active" data-tr="orig">Original (FR)</button>
+                <button class="chip-btn" data-tr="en">Auto &rarr; English</button>
+                <button class="chip-btn" data-tr="hi">Auto &rarr; हिन्दी</button>
+                <button class="chip-btn" data-tr="es">Auto &rarr; Español</button>
+              </div>
+              <div class="tr-pages">
+                <div class="tr-mini"><strong>Main Page</strong><span id="tr-main">Bienvenue sur notre site Web</span></div>
+                <div class="tr-mini"><strong>Subpage</strong><span id="tr-sub">La traduction automatique fonctionne partout.</span></div>
+              </div>
+            </div>
+          </article>
 
-          <div class="feature-slab reveal">
-            <div class="bento-kicker">MEDIA GRABBER &amp; PLAYER &middot; BROWSO://PLAYER</div>
-            <h3>MP4, HLS (AES-128) &amp; DASH</h3>
-            <p>Detect playable streams automatically on web pages, play immediately, or download in one click.</p>
-            <ul class="check-list">
-              <li>RFC 8216 <code>#EXT-X-KEY:METHOD=AES-128</code> HLS via Windows CNG</li>
-              <li>Pure-Rust non-DRM MPEG-DASH (<code>.mpd</code>) downloader &amp; fMP4 muxer</li>
-              <li>EQ, WebAudio gain boost (up to 150%), SRT/VTT/ASS captions</li>
-              <li>DRM-protected streams &amp; YouTube downloads intentionally excluded</li>
-            </ul>
-          </div>
+          <!-- 2. IDM Downloads -->
+          <article class="card reveal">
+            <div>
+              <h3>IDM-Style Accelerated Downloads</h3>
+              <p>Type <code>dl:&lt;url&gt;</code> in the address bar or click <strong>+ New URL</strong> to split large files across 1 to 16 parallel connections with pause, resume, and auto-play for finished videos.</p>
+            </div>
+            <div class="demo-box">
+              <div class="demo-controls">
+                <button class="chip-btn active" data-seg="8">8 segments</button>
+                <button class="chip-btn" data-seg="4">4</button>
+                <button class="chip-btn" data-seg="16">16</button>
+                <button class="chip-btn" id="idm-toggle" style="margin-left:auto">Pause</button>
+              </div>
+              <div class="idm-segs" id="idm-segs"></div>
+              <div class="idm-meta">
+                <span>lecture-1080p.mp4</span>
+                <span id="idm-pct">64% &middot; 14.8 MB/s</span>
+              </div>
+            </div>
+          </article>
 
-          <div class="feature-slab reveal">
-            <div class="bento-kicker">ZERO-HTML READER &middot; BROWSO://EPUB</div>
-            <h3>Pure-Rust EPUB 2.0 &amp; 3.0 Reader</h3>
-            <p>No embedded webview or HTML wrapper — reads books directly onto Browso’s native Canvas.</p>
-            <ul class="check-list">
-              <li>Real extracted cover art on the bookshelf &amp; saved progress</li>
-              <li>Apple Books two-page spread on wide windows</li>
-              <li>Serif / Sans / Mono fonts, size &amp; spacing synced live with Settings</li>
-              <li>Unicode/Devanagari shaping, TOC, bookmarks &amp; full-text search</li>
-            </ul>
-          </div>
+          <!-- 3. Pure-Rust EPUB Reader -->
+          <article class="card reveal">
+            <div>
+              <h3>Instant Native EPUB Reader</h3>
+              <p>Opens EPUB 2.0 and 3.0 books directly with no hidden browser tab or lag — featuring real cover art, an Apple Books two-page spread, Unicode/Devanagari shaping, TOC, bookmarks, and search.</p>
+            </div>
+            <div class="demo-box">
+              <div class="demo-controls">
+                <button class="chip-btn active" data-epfont="Georgia, serif">Serif</button>
+                <button class="chip-btn" data-epfont="system-ui, sans-serif">Sans</button>
+                <button class="chip-btn" data-epfont="Consolas, monospace">Mono</button>
+                <button class="chip-btn active" data-eptone="sepia" style="margin-left:auto">Sepia</button>
+                <button class="chip-btn" data-eptone="paper">Paper</button>
+                <button class="chip-btn" data-eptone="night">Night</button>
+              </div>
+              <div class="epub-mini tone-sepia" id="epub-demo" style="font-family: Georgia, serif">
+                <div><strong>Chapter I</strong><br/>Reading starts instantaneously in pure Rust with smooth pagination and saved progress.</div>
+                <div class="ep-r"><strong>Page 2</strong><br/>Change font, size, spacing, or two-page spread live right from Settings.</div>
+              </div>
+            </div>
+          </article>
 
-          <div class="feature-slab reveal">
-            <div class="bento-kicker">LOCAL-FIRST WORKSPACE &middot; BROWSO://NOTES</div>
-            <h3>Browso Notes &amp; Auto-Translate</h3>
-            <p>Organize knowledge offline and read the global web in your saved default language.</p>
-            <ul class="check-list">
-              <li>Blocks, 9 database views, formulas, Mermaid &amp; LaTeX equations</li>
-              <li>6 built-in page templates, <code>My templates</code> &amp; <code>/templates</code> command</li>
-              <li>Auto-save silently to local Browso storage + <code>.html</code> import/export</li>
-              <li>Auto-Translate all sites (22 langs) + Always/Never site lists</li>
-            </ul>
-          </div>
+          <!-- 4. Browso Notes -->
+          <article class="card reveal">
+            <div>
+              <h3>Browso Notes (Local-First)</h3>
+              <p>Write docs, checklists, databases (9 views), Mermaid diagrams, and LaTeX equations offline. Built-in templates, custom <code>My templates</code>, and <code>/templates</code> insertion save silently to your PC.</p>
+            </div>
+            <div class="demo-box">
+              <div class="demo-controls">
+                <span style="font-size:12px;font-weight:600">Weekly checklist</span>
+                <span class="note-saved" id="note-status">&#9679; Saved locally</span>
+              </div>
+              <div class="note-item" onclick="toggleNote(this)">&#9744; Pick default Auto-Translate language</div>
+              <div class="note-item done" onclick="toggleNote(this)">&#9745; Switch Settings to Safari style</div>
+              <div class="note-item" onclick="toggleNote(this)">&#9744; Try <code>/templates</code> inside a new note</div>
+            </div>
+          </article>
         </div>
       </div>
     </section>
 
-    <!-- Chapter 5: Download + Tech Specs -->
-    <section class="chapter-light" id="download">
+    <!-- Scannable Plain-English Feature Grid -->
+    <section class="section section-alt">
       <div class="container">
         <div class="reveal">
-          <h2 class="chapter-title">Download v1.3.0.</h2>
-          <p class="chapter-lead">Built and SHA-256 verified automatically by GitHub Actions on Windows 10/11 x64.</p>
+          <div class="kicker">Everything Else Inside 6.6 MB</div>
+          <h2 class="section-title">Small download. Nothing essential left out.</h2>
+          <p class="section-lead">Settings, bookmarks, and history save quietly in the background — every click stays fast and responsive.</p>
+        </div>
+
+        <div class="feat-grid reveal">
+          <div class="feat-tile"><h4>Ephemeral tabs</h4><p>A private tab on a timer (5–60 min). Press <code>Ctrl+Shift+E</code>; it closes itself and wipes its history and cookies.</p></div>
+          <div class="feat-tile"><h4>Live memory meter &amp; Douse</h4><p>See total RAM right in the toolbar. One click puts every other tab to sleep without closing it.</p></div>
+          <div class="feat-tile"><h4>Ad &amp; tracker blocking</h4><p>Built from EasyList and EasyPrivacy. Blocks ads, trackers, and unwanted pop-ups automatically.</p></div>
+          <div class="feat-tile"><h4>Encrypted DNS (DoH)</h4><p>Pick Cloudflare, Google, Quad9, AdGuard, OpenDNS, CleanBrowsing, or your own server with <code>dns:</code>.</p></div>
+          <div class="feat-tile"><h4>Media Grabber &amp; Player</h4><p>Detects MP4, WebM, standard encrypted HLS, and non-DRM DASH streams to play or save in one click.</p></div>
+          <div class="feat-tile"><h4>Chrome extensions</h4><p>Install extensions from the Chrome Web Store, a <code>.crx</code> file, or an unpacked local folder.</p></div>
+          <div class="feat-tile"><h4>Vertical tabs &amp; groups</h4><p>Line tabs down the left edge — always open, icons only, or sliding out when your cursor touches the side.</p></div>
+          <div class="feat-tile"><h4>Profiles &amp; import</h4><p>Separate profiles with their own tabs and sign-ins. Import bookmarks from Chrome, Edge, or Firefox, plus CSV passwords.</p></div>
+          <div class="feat-tile"><h4>Reader mode &amp; mini player</h4><p>Strip clutter from long articles, or pop any video into a floating picture-in-picture window.</p></div>
+          <div class="feat-tile"><h4>Custom shortcuts &amp; search</h4><p>Rebind shortcuts and add custom search engines (like SearXNG or Kagi) right inside Settings.</p></div>
+          <div class="feat-tile"><h4>Optional Drive sync</h4><p>Off unless you turn it on. Sync bookmarks, history, and settings using your own Google Drive.</p></div>
+          <div class="feat-tile"><h4>8 interface languages</h4><p>English, Indonesia, Español, 中文, Tiếng Việt, Русский, Português, and العربية with RTL layout.</p></div>
+          <div class="feat-tile"><h4>Living Crater wallpaper</h4><p>Choose built-in wallpapers, your own picture, or a volcano sky that follows your clock and memory use.</p></div>
+          <div class="feat-tile"><h4>Portable zip edition</h4><p>Unzip anywhere and run with your profile stored in a <code>data/</code> folder right next to <code>Browso.exe</code>.</p></div>
+          <div class="feat-tile"><h4>No hidden startup bloat</h4><p>Built-in Player, EPUB, and Notes shelves sit at roughly 1 MB until you actually open a stream or notebook.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Before you install FAQ -->
+    <section class="section" id="faq">
+      <div class="container">
+        <div class="reveal">
+          <div class="kicker">Before You Install</div>
+          <h2 class="section-title">Straight answers.</h2>
+          <p class="section-lead">No hype, no fine print — here is how Browso actually works under the hood.</p>
+        </div>
+
+        <div class="faq reveal">
+          <details open>
+            <summary>What renders web pages?</summary>
+            <p>Microsoft’s built-in <strong>WebView2 (Chromium)</strong> engine, which Windows 11 already includes (and most Windows 10 PCs have). The window frame, tabs, menus, Settings, Downloads, EPUB Reader, and shelves are all Browso’s own native Rust code.</p>
+          </details>
+          <details>
+            <summary>How much memory does it use?</summary>
+            <p>Roughly <strong>1 MB</strong> on built-in shelves like New Tab, Settings, Player, EPUB, and Notes. Once you open websites, memory depends on those pages — the toolbar meter shows the real total, and background tabs sleep automatically.</p>
+          </details>
+          <details>
+            <summary>Why does Windows SmartScreen show a warning?</summary>
+            <p>Browso is an independent open-source app and is not code-signed yet. Always verify your download against <a class="link-accent" href="https://github.com/Charteredprofessionals/browso-standalone/releases/download/v1.3.0/SHA256SUMS.txt">SHA256SUMS.txt</a> on the release page before clicking <strong>More info &rarr; Run anyway</strong>.</p>
+          </details>
+          <details>
+            <summary>Why can’t Browso download YouTube or DRM-protected videos?</summary>
+            <p>By design. Browso supports open direct media (MP4, WebM, audio), standard AES-128 HLS streams, and non-DRM MPEG-DASH packages, and intentionally excludes YouTube downloads and DRM-protected streams (Widevine, FairPlay, PlayReady).</p>
+          </details>
+          <details>
+            <summary>Is it free and open source?</summary>
+            <p>Yes — MIT licensed on <a class="link-accent" href="https://github.com/Charteredprofessionals/browso-standalone">GitHub</a>. There is no Browso account, no tracking, and no paid tier. Browso Notes is adapted from the open-source <a class="link-accent" href="https://github.com/cr545l/offidia">offidia</a> editor.</p>
+          </details>
+          <details>
+            <summary>Is there a Linux or macOS version?</summary>
+            <p>Not yet. Browso is built specifically for Windows 10 and 11 (x64) today using native Win32/GDI+, WinHTTP, and WebView2.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- Download -->
+    <section class="section section-alt" id="download">
+      <div class="container">
+        <div class="reveal">
+          <div class="kicker">Release v1.3.0</div>
+          <h2 class="section-title">Download Browso.</h2>
+          <p class="section-lead">No administrator rights needed. Every build is tested and SHA-256 verified automatically by GitHub Actions.</p>
         </div>
 
         <div class="dl-grid reveal">
           <div class="dl-card">
             <div>
-              <h4>Browso-Setup.exe</h4>
-              <div class="size">7.0 MB &middot; Recommended</div>
-              <p>Single-file animated per-user installer. No admin rights required; registers cleanly in Windows Installed apps.</p>
+              <div class="dl-size">7.0 MB &middot; Recommended</div>
+              <h3>Browso-Setup.exe</h3>
+              <p>Single-file per-user installer. Registers cleanly under Windows Installed apps with no admin prompt.</p>
             </div>
-            <a href="https://github.com/Charteredprofessionals/browso-standalone/releases/download/v1.3.0/Browso-Setup.exe">Download Installer</a>
+            <a class="btn-primary" href="https://github.com/Charteredprofessionals/browso-standalone/releases/download/v1.3.0/Browso-Setup.exe">Download Installer</a>
           </div>
-
           <div class="dl-card">
             <div>
-              <h4>Browso.exe</h4>
-              <div class="size">6.6 MB &middot; Self-Contained</div>
-              <p>Standalone executable with all runtime assets (blocker, player, Notes, icons, translations) compiled inside.</p>
+              <div class="dl-size">6.6 MB &middot; Self-Contained</div>
+              <h3>Browso.exe</h3>
+              <p>One standalone executable with all assets (blocker, player, Notes, icons, translations) compiled inside.</p>
             </div>
-            <a href="https://github.com/Charteredprofessionals/browso-standalone/releases/download/v1.3.0/Browso.exe">Download Executable</a>
+            <a class="btn-secondary" href="https://github.com/Charteredprofessionals/browso-standalone/releases/download/v1.3.0/Browso.exe">Download Executable</a>
           </div>
-
           <div class="dl-card">
             <div>
-              <h4>Browso-Portable.zip</h4>
-              <div class="size">4.6 MB &middot; Portable</div>
-              <p>Extract anywhere and run with profile data stored beside the executable in <code>data/</code>. Includes baseline filters.</p>
+              <div class="dl-size">4.6 MB &middot; Portable</div>
+              <h3>Browso-Portable.zip</h3>
+              <p>Unzip anywhere. Your profile stays in the <code>data/</code> folder right next to the app.</p>
             </div>
-            <a href="https://github.com/Charteredprofessionals/browso-standalone/releases/download/v1.3.0/Browso-Portable.zip">Download Portable ZIP</a>
+            <a class="btn-secondary" href="https://github.com/Charteredprofessionals/browso-standalone/releases/download/v1.3.0/Browso-Portable.zip">Download Portable ZIP</a>
           </div>
         </div>
-
-        <div class="reveal" id="specs">
-          <h3 style="font-size:28px;font-weight:700;letter-spacing:-0.03em;margin-bottom:8px">Tech Specs</h3>
-          <div class="specs-grid">
-            <div class="spec-row">
-              <div class="spec-label">Architecture</div>
-              <div class="spec-val">Self-contained Rust workspace: <code>src/</code> (<code>Browso.exe</code>) + <code>setup/</code> (<code>Browso-Setup.exe</code>) + embedded <code>assets/</code>. Coalescing <code>browso-persist</code> worker &amp; bounded 4-worker <code>browso-tr</code> translation pool.</div>
-            </div>
-            <div class="spec-row">
-              <div class="spec-label">Internal Pages (10)</div>
-              <div class="spec-val"><code>browso://home</code>, <code>settings</code>, <code>downloads</code>, <code>player</code>, <code>epub</code>, <code>notes</code>, <code>history</code>, <code>bookmarks</code>, <code>extensions</code>, <code>memory</code></div>
-            </div>
-            <div class="spec-row">
-              <div class="spec-label">Settings (14 Sections)</div>
-              <div class="spec-val">Everyday (General, Appearance, Tabs, Downloads, Translation) &middot; Built-in Apps (Media Player, EPUB Reader, Notes) &middot; Protection (Privacy, DNS) &middot; More (Performance, Shortcuts, Account &amp; data, About)</div>
-            </div>
-            <div class="spec-row">
-              <div class="spec-label">Privacy &amp; Integrations</div>
-              <div class="spec-val">EasyList/EasyPrivacy adblock, DoH (<code>dns:</code>), Ephemeral tabs (<code>Ctrl+Shift+E</code>), Chrome <code>.crx</code> &amp; unpacked extensions, Chrome/Edge/Firefox import, DPAPI secrets, optional Google Drive sync, GitHub Releases updater</div>
-            </div>
-            <div class="spec-row">
-              <div class="spec-label">Key Shortcuts</div>
-              <div class="spec-val"><code>Ctrl+L</code> Address Bar &middot; <code>Ctrl+T</code> New Tab &middot; <code>Ctrl+W</code> Close Tab &middot; <code>Ctrl+Shift+E</code> Ephemeral Tab &middot; <code>Ctrl+J</code> Downloads &middot; <code>Ctrl+O</code> Open Media &middot; <code>Alt+T</code> Translate &middot; <code>F11</code> Fullscreen &middot; <code>Ctrl+,</code> Settings</div>
-            </div>
-            <div class="spec-row">
-              <div class="spec-label">Integrity &amp; Requirements</div>
-              <div class="spec-val">Windows 10/11 (x64), WebView2 Evergreen Runtime. Verify downloads with <a style="color:#0071e3;text-decoration:underline" href="https://github.com/Charteredprofessionals/browso-standalone/releases/download/v1.3.0/SHA256SUMS.txt">SHA256SUMS.txt</a>.</div>
-            </div>
-          </div>
-
-          <div class="terminal">
-            <div class="dim"># Clone, run all 95 unit tests, build Browso.exe + Browso-Setup.exe + Browso-Portable.zip + SHA256SUMS.txt</div>
-            <div>git clone https://github.com/Charteredprofessionals/browso-standalone.git</div>
-            <div>cd browso-standalone</div>
-            <div>.\build.ps1 -Test</div>
-          </div>
-        </div>
+        <p style="margin-top:20px;font-size:13px;color:var(--muted)">
+          Verify checksums with <a class="link-accent" href="https://github.com/Charteredprofessionals/browso-standalone/releases/download/v1.3.0/SHA256SUMS.txt">SHA256SUMS.txt</a> &middot;
+          Need help? Read the <a class="link-accent" href="guide.html">User Guide</a> or <a class="link-accent" href="privacy.html">Privacy Policy</a>.
+        </p>
       </div>
     </section>
   </main>
 
   <footer>
     <div class="container foot-inner">
-      <div>&copy; 2026–2027 Browso &middot; MIT License. Notes editor adapted from <a style="text-decoration:underline" href="https://github.com/cr545l/offidia">offidia</a>.</div>
+      <div>&copy; 2026–2027 Browso &middot; MIT License. Notes adapted from <a href="https://github.com/cr545l/offidia" style="text-decoration:underline">offidia</a>.</div>
       <div class="foot-links">
-        <a href="https://github.com/Charteredprofessionals/browso-standalone">GitHub</a>
+        <a href="guide.html">Guide</a>
+        <a href="privacy.html">Privacy</a>
         <a href="https://github.com/Charteredprofessionals/browso-standalone/releases/tag/v1.3.0">Releases</a>
-        <a href="https://github.com/Charteredprofessionals/browso-standalone/actions">Actions</a>
+        <a href="https://github.com/Charteredprofessionals/browso-standalone">Source code</a>
+        <a href="https://github.com/Charteredprofessionals/browso-standalone/issues">Report a problem</a>
       </div>
     </div>
   </footer>
 
   <script>
-    // Hero real-screenshot switcher
-    const shotCaption = document.getElementById('shot-caption');
-    document.querySelectorAll('.shell-tab').forEach(tab => {
-      tab.addEventListener('click', () => {
-        document.querySelectorAll('.shell-tab').forEach(t => t.classList.remove('active'));
-        document.querySelectorAll('.shot-img').forEach(im => im.classList.remove('active'));
-        tab.classList.add('active');
-        document.getElementById('shot-' + tab.dataset.shot).classList.add('active');
+    // Real screenshot switcher
+    const shotCaption = document.getElementById("shot-caption");
+    document.querySelectorAll(".shell-tab").forEach(tab => {
+      tab.addEventListener("click", () => {
+        document.querySelectorAll(".shell-tab").forEach(t => t.classList.remove("active"));
+        document.querySelectorAll(".shot-img").forEach(im => im.classList.remove("active"));
+        tab.classList.add("active");
+        document.getElementById("shot-" + tab.dataset.shot).classList.add("active");
         shotCaption.innerHTML = tab.dataset.cap;
       });
     });
 
-    // Live Style & Theme Studio
-    const root = document.documentElement;
-    const preview = document.getElementById('mini-preview');
-    const previewName = document.getElementById('preview-name');
-    let curMode = 'Dark';
-    let curStyle = 'Safari';
-    let curAccent = 'Ocean';
+    // Auto-Translate demo
+    const TR_TEXT = {
+      orig: ["Bienvenue sur notre site Web", "La traduction automatique fonctionne partout."],
+      en: ["Welcome to our website", "Automatic translation works everywhere."],
+      hi: ["हमारी वेबसाइट पर आपका स्वागत है", "स्वचालित अनुवाद हर जगह काम करता है।"],
+      es: ["Bienvenido a nuestro sitio web", "La traducción automática funciona en todas partes."],
+    };
+    document.querySelectorAll("[data-tr]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("[data-tr]").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        const pair = TR_TEXT[btn.dataset.tr];
+        document.getElementById("tr-main").textContent = pair[0];
+        document.getElementById("tr-sub").textContent = pair[1];
+      });
+    });
 
-    function updatePreviewLabel() {
-      previewName.textContent = curAccent + ' \u00b7 ' + curMode + ' \u00b7 ' + curStyle;
+    // IDM multi-segment demo
+    const segWrap = document.getElementById("idm-segs");
+    const pctLabel = document.getElementById("idm-pct");
+    const toggleBtn = document.getElementById("idm-toggle");
+    let segCount = 8, segVals = [], idmRun = true;
+    function buildSegs(n) {
+      segCount = n;
+      segWrap.style.gridTemplateColumns = `repeat(${Math.min(n, 16)}, 1fr)`;
+      segVals = Array.from({ length: n }, (_, i) => 28 + ((i * 19) % 55));
+      segWrap.innerHTML = segVals.map(v => `<div class="idm-seg"><i style="width:${v}%"></i></div>`).join("");
+      updateIdmLabel();
     }
-
-    document.querySelectorAll('#style-group .seg-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('#style-group .seg-btn').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        preview.classList.remove('style-classic', 'style-minimal', 'style-safari');
-        preview.classList.add('style-' + btn.dataset.style);
-        curStyle = btn.textContent;
-        updatePreviewLabel();
+    function updateIdmLabel() {
+      const avg = Math.round(segVals.reduce((a, b) => a + b, 0) / segVals.length);
+      const spd = idmRun ? (1.8 * Math.min(segCount, 10) + 0.4).toFixed(1) : "0.0";
+      pctLabel.textContent = `${avg}% · ${spd} MB/s${idmRun ? "" : " (Paused)"}`;
+    }
+    buildSegs(8);
+    document.querySelectorAll("[data-seg]").forEach(b => {
+      b.addEventListener("click", () => {
+        document.querySelectorAll("[data-seg]").forEach(x => x.classList.remove("active"));
+        b.classList.add("active");
+        buildSegs(Number(b.dataset.seg));
       });
     });
-
-    document.querySelectorAll('#mode-group .seg-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('#mode-group .seg-btn').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        preview.classList.remove('mode-light', 'mode-sepia', 'mode-nordic', 'mode-oled');
-        if (btn.dataset.mode !== 'dark') preview.classList.add('mode-' + btn.dataset.mode);
-        curMode = btn.textContent;
-        updatePreviewLabel();
-      });
+    toggleBtn.addEventListener("click", () => {
+      idmRun = !idmRun;
+      toggleBtn.textContent = idmRun ? "Pause" : "Resume";
+      updateIdmLabel();
     });
-
-    document.querySelectorAll('.swatch').forEach(sw => {
-      sw.addEventListener('click', () => {
-        document.querySelectorAll('.swatch').forEach(s => s.classList.remove('active'));
-        sw.classList.add('active');
-        root.style.setProperty('--preview-accent', sw.dataset.a);
-        root.style.setProperty('--preview-accent-end', sw.dataset.b);
-        curAccent = sw.title;
-        updatePreviewLabel();
+    setInterval(() => {
+      if (!idmRun) return;
+      const bars = segWrap.querySelectorAll("i");
+      let done = true;
+      segVals = segVals.map((v, i) => {
+        const nv = Math.min(100, v + 1.5 + (i % 3) * 0.9);
+        if (nv < 100) done = false;
+        if (bars[i]) bars[i].style.width = nv + "%";
+        return nv;
       });
-    });
+      if (done) segVals = segVals.map((_, i) => (i % 4) * 8);
+      updateIdmLabel();
+    }, 550);
 
-    // Scroll reveal
-    const io = new IntersectionObserver(entries => {
-      entries.forEach(e => { if (e.isIntersecting) e.target.classList.add('visible'); });
-    }, { threshold: 0.1 });
-    document.querySelectorAll('.reveal').forEach(el => io.observe(el));
+    // EPUB demo
+    const ep = document.getElementById("epub-demo");
+    document.querySelectorAll("[data-epfont]").forEach(b => b.addEventListener("click", () => {
+      document.querySelectorAll("[data-epfont]").forEach(x => x.classList.remove("active"));
+      b.classList.add("active"); ep.style.fontFamily = b.dataset.epfont;
+    }));
+    document.querySelectorAll("[data-eptone]").forEach(b => b.addEventListener("click", () => {
+      document.querySelectorAll("[data-eptone]").forEach(x => x.classList.remove("active"));
+      b.classList.add("active");
+      ep.className = "epub-mini tone-" + b.dataset.eptone;
+    }));
+
+    // Notes demo
+    function toggleNote(el) {
+      el.classList.toggle("done");
+      const raw = el.innerHTML.slice(1);
+      el.innerHTML = (el.classList.contains("done") ? "&#9745;" : "&#9744;") + raw;
+      const st = document.getElementById("note-status");
+      st.textContent = "● Saved locally";
+    }
   </script>
 </body>
 </html>

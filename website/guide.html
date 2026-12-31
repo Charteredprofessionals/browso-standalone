@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en" data-mode="dark" data-style="safari">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Browso Guide — Install, Tips, Shortcuts &amp; Built-In Apps</title>
+  <meta name="description" content="Complete user guide for Browso v1.3.0: installing and SHA-256 verification, dl: and dns: prefixes, Auto-Translate, Media Player, EPUB Reader, Browso Notes, and keyboard shortcuts." />
+  <link rel="stylesheet" href="site.css" />
+  <script src="theme.js"></script>
+</head>
+<body>
+  <header class="global-nav">
+    <div class="nav-inner">
+      <a class="nav-logo" href="index.html"><span class="nav-logo-badge">B</span>Browso</a>
+      <nav class="nav-links">
+        <a href="index.html#features">Features</a>
+        <a href="index.html#themes">Themes</a>
+        <a href="guide.html" class="active">Guide</a>
+        <a href="privacy.html">Privacy</a>
+        <a href="https://github.com/Charteredprofessionals/browso-standalone">GitHub</a>
+      </nav>
+      <a class="nav-cta" href="https://github.com/Charteredprofessionals/browso-standalone/releases/download/v1.3.0/Browso-Setup.exe">Download</a>
+    </div>
+  </header>
+
+  <main>
+    <section class="doc-hero">
+      <div class="container">
+        <div class="kicker">User Handbook &middot; v1.3.0</div>
+        <h1>Browso Guide.</h1>
+        <p>Everything you need to install, verify, customize, and get the most out of Browso on Windows 10 and 11.</p>
+      </div>
+    </section>
+
+    <article class="container doc-body">
+      <h2>1. Installing &amp; Verifying Your Download</h2>
+      <p>Pick either <strong>Browso-Setup.exe</strong> (per-user install, no admin rights required) or <strong>Browso-Portable.zip</strong> (unzip anywhere, profile lives in <code>data/</code> beside <code>Browso.exe</code>).</p>
+      <div class="doc-card">
+        <p style="margin-bottom:8px"><strong>Verify SHA-256 in PowerShell before running:</strong></p>
+        <code>Get-FileHash .\Browso-Setup.exe -Algorithm SHA256</code>
+        <p style="margin-top:8px;margin-bottom:0">Compare the hash with <a class="link-accent" href="https://github.com/Charteredprofessionals/browso-standalone/releases/download/v1.3.0/SHA256SUMS.txt">SHA256SUMS.txt</a> on the release page. Because Browso is not code-signed yet, Windows SmartScreen may ask you to click <strong>More info &rarr; Run anyway</strong>.</p>
+      </div>
+
+      <h2>2. Quick Address Bar Prefixes</h2>
+      <ul>
+        <li><strong><code>dl:&lt;url&gt;</code></strong> — Starts an IDM-style multi-segment download immediately (uses your configured 1–16 connections in <strong>Settings &rarr; Downloads</strong>).</li>
+        <li><strong><code>dns:&lt;url&gt;</code></strong> — Switches to a custom DNS-over-HTTPS (DoH) resolver straight from the address bar.</li>
+        <li><strong><code>browso://home</code></strong>, <strong><code>settings</code></strong>, <strong><code>downloads</code></strong>, <strong><code>player</code></strong>, <strong><code>epub</code></strong>, <strong><code>notes</code></strong>, <strong><code>history</code></strong>, <strong><code>bookmarks</code></strong>, <strong><code>extensions</code></strong>, <strong><code>memory</code></strong> — Open any built-in page instantly.</li>
+      </ul>
+
+      <h2>3. Auto-Translate Websites</h2>
+      <p>Open <strong>Settings &rarr; Translation</strong> (or click the Translate icon in the address bar on any website):</p>
+      <ul>
+        <li>Click <strong>Default language</strong> to save your preferred language across 22 options.</li>
+        <li>Enable <strong>Auto-translate all websites</strong> to translate every foreign-language main page, subpage, and dynamically loaded section automatically. Pages whose <code>&lt;html lang&gt;</code> already matches your default language are silently skipped.</li>
+        <li>Use <strong>Always translate</strong> or <strong>Never translate</strong> site lists to fine-tune specific domains (matching subdomains too).</li>
+        <li>Press <code>Alt+T</code> anytime to manually translate or restore the original page.</li>
+      </ul>
+
+      <h2>4. Downloads &amp; Media Player</h2>
+      <ul>
+        <li><strong>Downloads (<code>Ctrl+J</code>):</strong> Supports pause, resume, cancel, custom destination folder, ask-before-save prompt, parallel connection count (<code>1, 2, 4, 8, 16</code>), and optional auto-play of completed audio/video.</li>
+        <li><strong>Media Grabber:</strong> Automatically detects MP4, WebM, HLS (including standard AES-128 encrypted playlists), and non-DRM DASH (<code>.mpd</code>) streams. You can disable it anytime under <strong>Settings &rarr; Downloads</strong> or <strong>Media Player</strong>.</li>
+        <li><strong>Player defaults:</strong> Configure default volume (up to 150% boost), playback speed, video fit mode (<code>Fit</code>, <code>Fill</code>, <code>16:9</code>, <code>4:3</code>), loop mode, and autoplay under <strong>Settings &rarr; Media Player</strong>.</li>
+        <li><em>Intentional exclusions:</em> YouTube downloads and DRM-protected streams (Widevine, FairPlay, PlayReady) are not supported.</li>
+      </ul>
+
+      <h2>5. Pure-Rust EPUB Reader</h2>
+      <p>Open <code>browso://epub</code> and click <strong>+ Open EPUB</strong> to add any EPUB 2.0 or 3.0 book. Reading progress, bookmarks, TOC, and full-text search work offline with zero HTML or JavaScript overhead. Default font (<code>Serif</code>, <code>Sans</code>, <code>Mono</code>), text size, paragraph spacing, and Apple Books two-page spread can be adjusted live from <strong>Settings &rarr; EPUB Reader</strong> or inside the reader toolbar.</p>
+
+      <h2>6. Browso Notes &amp; Page Templates</h2>
+      <p>Open <code>browso://notes</code> to create or import a local-first notebook (<code>.html</code> / <code>.json</code>). Every edit saves automatically to your Browso profile folder and syncs live with your active color mode.</p>
+      <ul>
+        <li>Type <code>/</code> on any line to insert headings, lists, callouts, databases (9 views), formulas, Mermaid diagrams, or LaTeX equations.</li>
+        <li>Type <code>/templates</code> to insert a template right where your cursor is.</li>
+        <li>Open the workspace menu &rarr; <strong>Page templates&hellip;</strong> for built-in templates (Meeting notes, To-do list, Journal, Project plan, Reading list, Weekly plan) or save any page as your own template in <strong>My templates</strong>.</li>
+      </ul>
+
+      <h2>7. Ephemeral Tabs, Memory Meter &amp; Douse</h2>
+      <ul>
+        <li><strong>Ephemeral tab (<code>Ctrl+Shift+E</code>):</strong> A self-closing private tab on a 5–60 minute timer. When it closes, its history and cookies are discarded while your regular tabs stay signed in.</li>
+        <li><strong>Memory meter &amp; Douse:</strong> Click the toolbar memory pill to view per-tab RAM usage or put every other tab to sleep immediately without closing them.</li>
+        <li><strong>UI styles:</strong> Switch between <strong>Safari</strong> (default), <strong>Minimal</strong>, and <strong>Classic</strong> anytime under <strong>Settings &rarr; Appearance</strong>.</li>
+      </ul>
+
+      <h2>8. Keyboard Shortcuts</h2>
+      <table class="kbd-table">
+        <thead><tr><th>Action</th><th>Shortcut</th></tr></thead>
+        <tbody>
+          <tr><td>Focus address bar</td><td><code>Ctrl+L</code></td></tr>
+          <tr><td>New tab / Close tab</td><td><code>Ctrl+T</code> / <code>Ctrl+W</code></td></tr>
+          <tr><td>Reopen closed tab</td><td><code>Ctrl+Shift+T</code></td></tr>
+          <tr><td>Private window</td><td><code>Ctrl+Shift+N</code></td></tr>
+          <tr><td>Ephemeral tab</td><td><code>Ctrl+Shift+E</code></td></tr>
+          <tr><td>Downloads manager</td><td><code>Ctrl+J</code></td></tr>
+          <tr><td>Open local media file</td><td><code>Ctrl+O</code></td></tr>
+          <tr><td>Translate / restore page</td><td><code>Alt+T</code></td></tr>
+          <tr><td>History / Bookmarks</td><td><code>Ctrl+H</code> / <code>Ctrl+D</code></td></tr>
+          <tr><td>Find in page / Save page</td><td><code>Ctrl+F</code> / <code>Ctrl+S</code></td></tr>
+          <tr><td>Fullscreen</td><td><code>F11</code></td></tr>
+          <tr><td>Toggle bookmarks bar</td><td><code>Ctrl+Shift+B</code></td></tr>
+          <tr><td>Settings</td><td><code>Ctrl+,</code></td></tr>
+        </tbody>
+      </table>
+      <p>Every shortcut can be customized in <strong>Settings &rarr; Shortcuts</strong>.</p>
+    </article>
+  </main>
+
+  <footer>
+    <div class="container foot-inner">
+      <div>&copy; 2026–2027 Browso &middot; MIT License</div>
+      <div class="foot-links">
+        <a href="index.html">Home</a>
+        <a href="privacy.html">Privacy</a>
+        <a href="https://github.com/Charteredprofessionals/browso-standalone/releases/tag/v1.3.0">Releases</a>
+        <a href="https://github.com/Charteredprofessionals/browso-standalone/issues">Report a problem</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

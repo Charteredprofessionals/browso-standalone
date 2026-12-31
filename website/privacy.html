@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en" data-mode="dark" data-style="safari">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Browso Privacy Policy — Local-First by Default</title>
+  <meta name="description" content="Plain-English privacy policy for Browso v1.3.0. Zero telemetry, zero Browso accounts, and clear control over every network request." />
+  <link rel="stylesheet" href="site.css" />
+  <script src="theme.js"></script>
+</head>
+<body>
+  <header class="global-nav">
+    <div class="nav-inner">
+      <a class="nav-logo" href="index.html"><span class="nav-logo-badge">B</span>Browso</a>
+      <nav class="nav-links">
+        <a href="index.html#features">Features</a>
+        <a href="index.html#themes">Themes</a>
+        <a href="guide.html">Guide</a>
+        <a href="privacy.html" class="active">Privacy</a>
+        <a href="https://github.com/Charteredprofessionals/browso-standalone">GitHub</a>
+      </nav>
+      <a class="nav-cta" href="https://github.com/Charteredprofessionals/browso-standalone/releases/download/v1.3.0/Browso-Setup.exe">Download</a>
+    </div>
+  </header>
+
+  <main>
+    <section class="doc-hero">
+      <div class="container">
+        <div class="kicker">Privacy Promise &middot; Plain English</div>
+        <h1>Privacy.</h1>
+        <p>Browso has no telemetry, no analytics, and no Browso cloud account. Your data stays on your computer unless you explicitly use an online feature.</p>
+      </div>
+    </section>
+
+    <article class="container doc-body">
+      <h2>What stays on your PC</h2>
+      <ul>
+        <li><strong>Settings, bookmarks, history &amp; sessions</strong> — stored as local JSON files inside your Browso profile folder (or <code>data/</code> in Portable mode).</li>
+        <li><strong>Browso Notes &amp; EPUB library</strong> — stored completely offline on your PC. Nothing is uploaded anywhere.</li>
+        <li><strong>Download history &amp; recent media</strong> — kept locally on disk and skipped entirely in Private windows and Ephemeral tabs.</li>
+        <li><strong>Saved tokens &amp; secrets</strong> — protected with per-user Windows DPAPI encryption.</li>
+      </ul>
+
+      <h2>What leaves your PC (only when used)</h2>
+      <ul>
+        <li><strong>Websites you visit</strong> — fetched via Microsoft WebView2 (Chromium). Built-in EasyList and EasyPrivacy rules block known ads and trackers before requests leave.</li>
+        <li><strong>Encrypted DNS (optional)</strong> — if you select Cloudflare, Google, Quad9, AdGuard, OpenDNS, CleanBrowsing, or a custom DoH server, DNS lookups go directly to that provider.</li>
+        <li><strong>Page translation (when triggered)</strong> — text from pages you translate manually (<code>Alt+T</code>), highlight for quick translate, or opt into via <strong>Auto-Translate</strong> is sent directly to Google Translate’s public endpoint.</li>
+        <li><strong>Update checks (optional)</strong> — checks GitHub Releases for a newer version of Browso. You can disable this under <strong>Settings &rarr; About</strong>.</li>
+        <li><strong>Google Drive sync (optional, off by default)</strong> — if you sign in and turn it on, bookmarks, history, and settings sync strictly to your own Google Drive.</li>
+      </ul>
+
+      <h2>Private windows &amp; Ephemeral tabs</h2>
+      <p>Private windows (<code>Ctrl+Shift+N</code>) and Ephemeral tabs (<code>Ctrl+Shift+E</code>) do not write history, download records, or cookies to your normal profile. Ephemeral tabs close themselves automatically after 5–60 minutes.</p>
+
+      <h2>Deleting your data</h2>
+      <p>You can clear browsing history, cookies, cache, site data, media history, or uninstall Browso completely anytime from <strong>Settings &rarr; Privacy</strong> or Windows <strong>Settings &rarr; Apps &rarr; Installed apps</strong>. Removing your profile folder deletes all local data immediately.</p>
+
+      <h2>Questions or issues</h2>
+      <p>Browso is open source under the MIT License. You can inspect the code or report a privacy concern on <a class="link-accent" href="https://github.com/Charteredprofessionals/browso-standalone/issues">GitHub Issues</a>.</p>
+    </article>
+  </main>
+
+  <footer>
+    <div class="container foot-inner">
+      <div>&copy; 2026–2027 Browso &middot; MIT License</div>
+      <div class="foot-links">
+        <a href="index.html">Home</a>
+        <a href="guide.html">Guide</a>
+        <a href="https://github.com/Charteredprofessionals/browso-standalone/releases/tag/v1.3.0">Releases</a>
+        <a href="https://github.com/Charteredprofessionals/browso-standalone">Source code</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

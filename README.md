@@ -1,10 +1,14 @@
 # Browso v1.3.0
 
+[![Website](https://img.shields.io/badge/Website-GitHub%20Pages-2563eb?style=flat-square)](https://charteredprofessionals.github.io/browso-standalone/)
+[![Release](https://img.shields.io/badge/Release-v1.3.0-10b981?style=flat-square)](https://github.com/Charteredprofessionals/browso-standalone/releases/tag/v1.3.0)
 [![License: MIT](https://img.shields.io/badge/License-MIT-10b981?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-06b6d4?style=flat-square)](Cargo.toml)
 [![Rust](https://img.shields.io/badge/Rust-1.82%2B-f97316?style=flat-square)](Cargo.toml)
 
 **Browso** is a fast, self-contained native Windows browser built in Rust, Win32/GDI+, and WebView2 — shipping with an IDM-style multi-segment downloader, HLS (including AES-128) & non-DRM DASH grabber/player, pure-Rust EPUB 2.0/3.0 reader, local-first Browso Notes workspace, and whole-site Auto-Translate.
+
+**Website:** [charteredprofessionals.github.io/browso-standalone](https://charteredprofessionals.github.io/browso-standalone/) · **Guide:** [User Guide](https://charteredprofessionals.github.io/browso-standalone/guide.html) · **Privacy:** [Privacy Policy](https://charteredprofessionals.github.io/browso-standalone/privacy.html) · **Downloads:** [v1.3.0 Release](https://github.com/Charteredprofessionals/browso-standalone/releases/tag/v1.3.0)
 
 ---
 
