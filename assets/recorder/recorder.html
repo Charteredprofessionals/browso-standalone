@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Browso Web Recorder</title>
+  <script>
+    (function () {
+      try {
+        var p = new URLSearchParams(window.location.search);
+        var t = p.get('theme');
+        if (t && ['light','sepia','nordic','dark','black'].indexOf(t) !== -1) {
+          document.documentElement.setAttribute('data-theme', t);
+        }
+        var ac = p.get('accent');
+        var ach = p.get('accentHover');
+        if (ac) document.documentElement.style.setProperty('--accent', '#' + ac.replace('#', ''));
+        if (ach) document.documentElement.style.setProperty('--accent-hover', '#' + ach.replace('#', ''));
+      } catch (_) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="recorder.css">
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">●</span>
+        <span class="title">Browso Web Recorder</span>
+        <span class="badge" id="statusBadge">Ready</span>
+      </div>
+      <div class="actions">
+        <button class="btn" id="btnBackHub">← Native Recorder</button>
+        <button class="btn" id="btnDownloads">Downloads</button>
+      </div>
+    </header>
+
+    <main class="stage">
+      <video id="preview" autoplay muted playsinline></video>
+      <div class="empty-card" id="emptyCard">
+        <div class="hero-icon">●</div>
+        <h1>Capture Tab, Window, or Screen</h1>
+        <p class="sub">Uses WebView2 <code>getDisplayMedia</code> + <code>MediaRecorder</code> with optional system audio and microphone mixing. Finished recordings save straight to <b>Browso Downloads</b>.</p>
+        <div class="opts">
+          <label class="toggle"><input type="checkbox" id="optSysAudio" checked><span>System / tab audio</span></label>
+          <label class="toggle"><input type="checkbox" id="optMic"><span>Microphone</span></label>
+        </div>
+        <button class="btn btn-rec btn-lg" id="btnStartHero">Choose Source &amp; Record</button>
+      </div>
+
+      <div class="saved-card" id="savedCard" hidden>
+        <div class="hero-icon saved-icon">✓</div>
+        <h2>Saved to Browso Downloads</h2>
+        <p class="sub" id="savedInfo"></p>
+        <div class="saved-actions">
+          <button class="btn btn-accent" id="btnPlaySaved">Play in Browso Player</button>
+          <button class="btn" id="btnRecordAgain">Record Again</button>
+        </div>
+      </div>
+    </main>
+
+    <footer class="controls">
+      <div class="ctrl-left">
+        <span class="rec-dot" id="recDot" hidden></span>
+        <strong class="timer" id="timer">00:00</strong>
+        <span class="size-label" id="sizeLabel">0 KB</span>
+      </div>
+      <div class="ctrl-right">
+        <button class="btn" id="btnPause" hidden>Pause</button>
+        <button class="btn btn-rec" id="btnStop" hidden>Stop &amp; Save</button>
+        <button class="btn btn-accent" id="btnStart">Start</button>
+      </div>
+    </footer>
+  </div>
+  <script src="recorder.js"></script>
+</body>
+</html>

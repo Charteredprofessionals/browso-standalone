@@ -451,6 +451,7 @@ pub(super) fn build_candidates(
         ("\u{E8A4}", "Bookmarks", "browso://bookmarks"),
         ("\u{E896}", "Downloads", "browso://downloads"),
         ("\u{E72E}", "Passwords", "browso://passwords"),
+        ("\u{E7C8}", "Screen Recorder", "browso://recorder"),
         ("\u{E768}", "Media Player", "browso://player"),
         ("\u{E736}", "EPUB Reader", "browso://epub"),
         ("\u{E70B}", "Notes", "browso://notes"),

@@ -17,6 +17,7 @@ mod lang;
 mod media;
 mod note;
 mod passwords;
+mod recorder;
 mod scene;
 mod shell;
 mod store;

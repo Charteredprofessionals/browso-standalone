@@ -49,6 +49,8 @@ pub(crate) mod notes_clip;
 pub(crate) mod passwords_ui;
 #[path = "palette_ui.rs"]
 mod palette_ui;
+#[path = "recorder_ui.rs"]
+pub(crate) mod recorder_ui;
 
 thread_local! {
     pub static APP: RefCell<Option<App>> = const { RefCell::new(None) };
@@ -323,6 +325,8 @@ pub enum Ev {
     MediaPlay(crate::media::MediaItem),
     /// Message from `https://notes.browso.local` bridge (load / save).
     NotesMsg(u64, String),
+    /// Message from `https://recorder.browso.local` bridge (WebRecorder chunks / finish).
+    RecMsg(u64, String),
     /// Save a highlighted web/EPUB quote into Browso Notes.
     ClipToNotes(notes_clip::ClipPayload),
     /// Command Palette keyboard / pointer events.
@@ -409,14 +413,14 @@ enum Hit {
     Tab(u64), TabClose(u64), TabAudio(u64), NewTab, Side, Back, Forward, Reload, Home, Star, Reader, Translate, Media, Menu, Omni, Tool(u8),
     Mark(usize), Folder(usize), MoreMarks(usize), Wall, Row(usize), RowDel(usize), ClearHistory, AddMark, Seek, SeekClear, Bar,
     Close, Max, Min, Meter, Burn, Shield, Nav(usize), Set(u8, u8), Group(u8),
-    Downloads, PickDns, Upgrade, NoNews, Dl(usize, u8), DlAll(u8), DlNew, Player(u8, usize), Epub(u8, usize), Notes(u8, usize), Vault(u8, usize), SplitDivider, Ext(usize, u8), Intro(u8), Login, Logout,
+    Downloads, PickDns, Upgrade, NoNews, Dl(usize, u8), DlAll(u8), DlNew, Player(u8, usize), Epub(u8, usize), Notes(u8, usize), Vault(u8, usize), Rec(u8, usize), SplitDivider, SplitFocus(u64), SplitSwap, SplitClose, Ext(usize, u8), Intro(u8), Login, Logout,
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Page { Web, Home, History, Bookmarks, Settings, Memory, Downloads, Extensions, Player, Epub, Notes, Passwords }
+enum Page { Web, Home, History, Bookmarks, Settings, Memory, Downloads, Extensions, Player, Epub, Notes, Passwords, Recorder }
 
 impl Page {
-    const INTERNAL: [(Page, &'static str, &'static str); 11] = [
+    const INTERNAL: [(Page, &'static str, &'static str); 12] = [
         (Page::Home, "browso://home", "Tab baru"),
         (Page::History, "browso://history", "Riwayat"),
         (Page::Bookmarks, "browso://bookmarks", "Bookmark"),
@@ -428,6 +432,7 @@ impl Page {
         (Page::Epub, "browso://epub", "EPUB Reader"),
         (Page::Notes, "browso://notes", "Notes"),
         (Page::Passwords, "browso://passwords", "Passwords"),
+        (Page::Recorder, "browso://recorder", "Screen Recorder"),
     ];
     fn from_url(u: &str) -> Page {
         let u = u.trim_end_matches('/').to_ascii_lowercase();
@@ -514,6 +519,7 @@ impl Tab {
             None if self.url == "about:blank" => "",
             None if self.url.starts_with("https://player.browso.local") => "browso://player",
             None if self.url.starts_with("https://notes.browso.local") => "browso://notes",
+            None if self.url.starts_with("https://recorder.browso.local") => "browso://recorder",
             None if !self.blank.is_empty() && self.url.starts_with(&self.blank) => "",
             None => &self.url,
         }
@@ -524,6 +530,7 @@ impl Tab {
             Page::Epub => "EPUB Reader",
             Page::Notes => "Notes",
             Page::Passwords => "Passwords",
+            Page::Recorder => "Screen Recorder",
             _ => match self.page.info() {
                 Some(p) => tr(p.2),
                 None if self.title.is_empty() => &self.url,
@@ -710,11 +717,13 @@ pub struct App {
     notes_lib: Vec<notes_ui::NoteBook>,
     vault: Vec<crate::passwords::VaultEntry>,
     vault_reveal: Option<String>,
+    rec: recorder_ui::RecorderState,
     palette: palette_ui::PaletteView,
     palette_layout: palette_ui::PaletteLayout,
     split_tab: Option<u64>,
     split_ratio: f32,
-    split_key: Option<(Option<u64>, i32, RECT, bool)>,
+    split_flipped: bool,
+    split_key: Option<(Option<u64>, i32, RECT, bool, bool)>,
     media_root: Option<PathBuf>,
     intro: Option<intro::Intro>,
     account: Option<Account>,
@@ -841,10 +850,12 @@ impl App {
             hwnd, edit, popup, private, set, marks, notes_lib: Vec::new(),
             vault: Vec::new(),
             vault_reveal: None,
+            rec: recorder_ui::RecorderState::default(),
             palette: palette_ui::PaletteView::new(),
             palette_layout: palette_ui::PaletteLayout::default(),
             split_tab: None,
             split_ratio: 0.5,
+            split_flipped: false,
             split_key: None,
             mark_dir: String::new(),
             seek_box: unsafe {
@@ -972,6 +983,7 @@ impl App {
         app.load_epub_lib();
         app.load_notes_lib();
         app.load_vault();
+        app.load_recorder_lib();
         app.load_exts();
         app.load_icons();
         app.load_account();
@@ -2717,6 +2729,9 @@ impl App {
                 self.handle_notes_msg(id, &msg);
                 paint = false;
             }
+            Ev::RecMsg(id, msg) => {
+                self.handle_recorder_msg(id, &msg);
+            }
             Ev::ClipToNotes(clip) => self.clip_to_notes(clip),
             Ev::PaletteKey(k) => {
                 match VIRTUAL_KEY(k) {
@@ -2880,6 +2895,7 @@ impl App {
             }
             Ev::DlTick => {
                 self.dl_poll();
+                self.poll_recorder();
                 paint = !self.minimized;
             }
             Ev::LoginDone => self.login_done(),
@@ -3001,7 +3017,7 @@ impl App {
 
     /// Timers that only run when needed: downloads (3) and peeking in full screen (4).
     fn side_timers(&mut self) {
-        let want = (self.dl_running(), self.user_full);
+        let want = (self.dl_running() || self.rec.is_active(), self.user_full);
         for (id, ms, on, was) in [(3, 250, want.0, self.timers.0), (4, 120, want.1, self.timers.1)] {
             unsafe {
                 if on && !was {
@@ -3040,6 +3056,8 @@ impl App {
                 v.map_virtual_host("player.browso.local", &player_dir);
                 let notes_dir = self.ensure_notes_app();
                 v.map_virtual_host("notes.browso.local", &notes_dir);
+                let rec_dir = self.ensure_recorder_app();
+                v.map_virtual_host("recorder.browso.local", &rec_dir);
                 if let Some(mr) = &self.media_root {
                     v.map_virtual_host("media.browso.local", mr);
                 }
@@ -3291,6 +3309,7 @@ impl App {
     /// Memory saver: put tabs to sleep that are neither visible nor audible.
     fn tick(&mut self) -> bool {
         dl::release_old();
+        self.poll_recorder();
         self.save_all();
         self.maybe_sync();
         let mut changed = self.burn_out();
@@ -3397,20 +3416,53 @@ impl App {
         (idx != self.active).then_some(idx)
     }
 
+    /// Returns `(left_tab_idx, right_tab_idx)` respecting `self.split_flipped` so switching focus
+    /// keeps both panes physically stationary like Chrome Split View.
+    pub(super) fn split_sides(&self) -> Option<(usize, usize)> {
+        let other = self.split_active()?;
+        Some(if self.split_flipped { (other, self.active) } else { (self.active, other) })
+    }
+
+    pub(super) fn split_head_h(&self) -> i32 {
+        self.s(30)
+    }
+
     pub(super) fn split_rects_in(&self, area: RECT) -> Option<(RECT, RECT, RECT)> {
         self.split_active()?;
         let total_w = (area.right - area.left).max(0);
         let div_w = self.s(6);
-        if total_w < self.s(420) {
+        let hdr_h = self.split_head_h();
+        if total_w < self.s(420) || (area.bottom - area.top) < hdr_h + self.s(80) {
             return None;
         }
+        let body_top = area.top + hdr_h;
         let usable = (total_w - div_w).max(0);
         let left_w = ((usable as f32 * self.split_ratio.clamp(0.25, 0.75)).round() as i32)
             .clamp(self.s(180), (usable - self.s(180)).max(self.s(180)));
-        let left = RECT { left: area.left, top: area.top, right: area.left + left_w, bottom: area.bottom };
+        let left = RECT { left: area.left, top: body_top, right: area.left + left_w, bottom: area.bottom };
         let div = RECT { left: left.right, top: area.top, right: left.right + div_w, bottom: area.bottom };
-        let right = RECT { left: div.right, top: area.top, right: area.right, bottom: area.bottom };
+        let right = RECT { left: div.right, top: body_top, right: area.right, bottom: area.bottom };
         Some((left, div, right))
+    }
+
+    pub(super) fn split_focus_tab(&mut self, id: u64) {
+        let Some(target) = self.index(id) else { return };
+        if target == self.active {
+            return;
+        }
+        let prev_active_id = self.tabs[self.active].id;
+        if self.split_tab == Some(id) {
+            // Keep both panes in place visually while moving focus + address bar.
+            self.active = target;
+            self.split_tab = Some(prev_active_id);
+            self.split_flipped = !self.split_flipped;
+            self.typed = false;
+            self.hide_suggest();
+            self.split_key = None;
+            if self.tabs[target].page == Page::Web {
+                self.ensure_view(target);
+            }
+        }
     }
 
     fn toggle_split(&mut self, with_tab: Option<u64>) {
@@ -3421,8 +3473,10 @@ impl App {
             }
             if self.split_tab == Some(target_id) {
                 self.split_tab = None;
+                self.split_flipped = false;
             } else {
                 self.split_tab = Some(target_id);
+                self.split_flipped = false;
                 if let Some(idx) = self.index(target_id) {
                     if self.tabs[idx].page == Page::Web {
                         self.ensure_view(idx);
@@ -3434,6 +3488,7 @@ impl App {
         }
         if self.split_tab.is_some() {
             self.split_tab = None;
+            self.split_flipped = false;
             self.split_key = None;
             return;
         }
@@ -3639,20 +3694,22 @@ impl App {
         }
         PALETTE_OPEN.set(self.palette.open);
         let split_pair = self.split_rects_in(content);
-        let split_idx = split_pair.and_then(|_| self.split_active());
+        let split_sides = split_pair.and_then(|_| self.split_sides());
         let (left_web, right_web) = match split_pair {
             Some((l, _, rr)) => (self.web_rect_for(l), self.web_rect_for(rr)),
             None => (self.web_rect(), RECT::default()),
         };
-        let split_now = (self.split_tab, (self.split_ratio * 1000.0) as i32, content, self.palette.open);
+        let split_now = (self.split_tab, (self.split_ratio * 1000.0) as i32, content, self.palette.open, self.split_flipped);
         let split_changed = self.split_key != Some(split_now);
         if split_changed {
             self.split_key = Some(split_now);
         }
         let (active, min, intro, pal_open) = (self.active, self.minimized, self.intro.is_some(), self.palette.open);
         for (i, t) in self.tabs.iter_mut().enumerate() {
-            let is_left = i == active;
-            let is_right = split_idx == Some(i);
+            let (is_left, is_right) = match split_sides {
+                Some((li, ri)) => (i == li, i == ri),
+                None => (i == active, false),
+            };
             let on = (is_left || is_right) && t.page == Page::Web && !min && !intro && !pal_open && t.err.is_none();
             let target = if is_right { right_web } else { left_web };
             let Some(v) = &mut t.view else { continue };
@@ -3983,6 +4040,24 @@ impl App {
         self.drop_drag();
         self.copied = false;
         let h = self.find(x, y);
+        // Clicking inside an unfocused split pane activates that tab cleanly (Chrome Split View behavior).
+        if button == 0 && !matches!(h, Some(Hit::SplitSwap | Hit::SplitClose | Hit::SplitDivider | Hit::Tab(_))) {
+            if let (Some((l, _, rr)), Some((li, ri))) = (self.split_rects_in(self.content), self.split_sides()) {
+                let target_idx = if hit(&l, x, y) {
+                    Some(li)
+                } else if hit(&rr, x, y) {
+                    Some(ri)
+                } else {
+                    None
+                };
+                if let Some(ti) = target_idx {
+                    if ti != self.active {
+                        let id = self.tabs[ti].id;
+                        self.split_focus_tab(id);
+                    }
+                }
+            }
+        }
         match (button, h) {
             (0, Some(Hit::Tab(id))) => {
                 if let Some(i) = self.index(id) {
@@ -4115,7 +4190,18 @@ impl App {
             Hit::Epub(op, idx) => self.epub_act(op, idx),
             Hit::Notes(op, idx) => self.notes_act(op, idx),
             Hit::Vault(op, idx) => self.vault_act(op, idx),
+            Hit::Rec(op, idx) => self.recorder_act(op, idx),
             Hit::SplitDivider => {}
+            Hit::SplitFocus(id) => self.split_focus_tab(id),
+            Hit::SplitSwap => {
+                self.split_flipped = !self.split_flipped;
+                self.split_key = None;
+            }
+            Hit::SplitClose => {
+                self.split_tab = None;
+                self.split_flipped = false;
+                self.split_key = None;
+            }
             Hit::Ext(i, what) => self.ext_act(i, what),
             Hit::Intro(how) => self.intro_go(how),
             Hit::Login => self.login(),

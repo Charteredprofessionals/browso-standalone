@@ -1002,6 +1002,11 @@ impl View {
                             if at.starts_with("https://notes.browso.local") {
                                 post(Ev::NotesMsg(id, msg));
                             }
+                        } else if msg.contains("\"__browso_rec\"") {
+                            let at = w.map(|w| read(|p| w.Source(p))).unwrap_or_default();
+                            if at.starts_with("https://recorder.browso.local") {
+                                post(Ev::RecMsg(id, msg));
+                            }
                         } else if msg.len() < 1_000_000 && msg.contains("\"__madify_tr\"") {
                             post(Ev::TrReq(id, msg));
                         } else if msg.len() < 40 && msg.contains("\"__madify_back\"") {

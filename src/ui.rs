@@ -620,7 +620,8 @@ impl App {
     /// a thin line between them. Safari mode uses macOS System Settings grouped inset cards.
     pub(super) fn row_card(&self, c: &Canvas, r: RECT, title: &str, sub: &str, end: i32, g: f32) {
         let k = self.col();
-        let s = |v: i32| self.s(v);
+        let dpi = self.dpi;
+        let s = move |v: i32| v * dpi / 96;
         let (rad, w) = (s(if self.safari_ui() { 12 } else { 16 }), r.right - r.left);
         if self.flat.get() && !self.safari_ui() {
             // In Minimal/Classic settings: straight on the page, with a thin line between rows that touch.
@@ -711,6 +712,8 @@ impl App {
     // ---- main painting ----
 
     fn paint_pane(&mut self, buf: &Surface, tab_idx: usize) {
+        let prev_active = self.active;
+        self.active = tab_idx;
         let page = self.tabs[tab_idx].page;
         let err = self.tabs[tab_idx].err;
         match page {
@@ -721,6 +724,7 @@ impl App {
             Page::Epub => self.paint_epub(buf),
             Page::Notes => self.paint_notes(buf),
             Page::Passwords => self.paint_vault(buf),
+            Page::Recorder => self.paint_recorder(buf),
             Page::Extensions => self.paint_exts(buf),
             Page::Web if err.is_some() => {
                 let (t, u) = err.unwrap_or_default();
@@ -737,6 +741,47 @@ impl App {
             _ => self.paint_list(buf),
         }
         self.paint_bar(buf);
+        self.active = prev_active;
+    }
+
+    fn paint_split_header(&mut self, c: &Canvas, r: RECT, tab_idx: usize, is_left: bool) {
+        let k = self.col();
+        let dpi = self.dpi;
+        let s = move |v: i32| v * dpi / 96;
+        let active = tab_idx == self.active;
+        let bg = if active { lerp(k.bar, k.field, 0.72) } else { k.bar };
+        c.fill(&r, bg);
+        c.fill(&RECT { top: r.bottom - 1, ..r }, lerp(k.hover, k.dim, 0.18));
+        if active {
+            c.fill(&RECT { bottom: r.top + s(2), ..r }, self.ac());
+        }
+        let id = self.tabs[tab_idx].id;
+        let title = {
+            let t = &self.tabs[tab_idx];
+            let lbl = t.label().to_string();
+            let addr = t.address().to_string();
+            if addr.is_empty() || addr == lbl { lbl } else { format!("{lbl}  ·  {addr}") }
+        };
+        let mut right_edge = r.right - s(6);
+        if is_left {
+            let sw = rect(right_edge - s(24), r.top + s(3), s(24), s(24));
+            let g = self.glow(Hit::SplitSwap);
+            if g > 0.0 { c.round(&sw, s(6), ((g * 220.0) as u32) << 24 | k.hover); }
+            c.text("\u{E8AB}", &sw, &self.fonts.tiny, if active { k.text } else { k.dim }, CENTER);
+            self.hits.push((sw, Hit::SplitSwap));
+            right_edge -= s(28);
+        } else {
+            let cl = rect(right_edge - s(24), r.top + s(3), s(24), s(24));
+            let g = self.glow(Hit::SplitClose);
+            if g > 0.0 { c.round(&cl, s(6), ((g * 220.0) as u32) << 24 | 0xe0263c); }
+            c.text("\u{E711}", &cl, &self.fonts.tiny, lerp(k.dim, 0xffffff, g), CENTER);
+            self.hits.push((cl, Hit::SplitClose));
+            right_edge -= s(28);
+        }
+        let dot_r = rect(r.left + s(10), r.top + s(11), s(8), s(8));
+        c.round(&dot_r, s(4), op(if active { self.ac() } else { lerp(k.hover, k.dim, 0.35) }));
+        c.text(&title, &RECT { left: r.left + s(24), top: r.top, right: right_edge, bottom: r.bottom }, &self.fonts.small, if active { k.text } else { k.dim }, LEFT);
+        self.hits.push((RECT { right: right_edge, ..r }, Hit::SplitFocus(id)));
     }
 
     pub fn paint(&mut self, dc: HDC) {
@@ -756,23 +801,30 @@ impl App {
         let side = self.content.left;
         let pal_open = self.palette.open;
         let split_pair = self.split_rects_in(self.content);
-        let split_idx = split_pair.and_then(|_| self.split_active());
-        let left_web = self.tabs[self.active].shown && !pal_open;
-        let right_web = split_idx.is_some_and(|i| self.tabs[i].shown) && !pal_open;
-        let full_native = pal_open || !left_web || (split_idx.is_some() && !right_web);
-        let h = if full_native { r.bottom } else { top };
+        let split_sides = split_pair.and_then(|_| self.split_sides());
+        let (left_idx, right_idx) = split_sides.unwrap_or((self.active, self.active));
+        let left_web = self.tabs[left_idx].shown && !pal_open;
+        let right_web = split_sides.is_some() && self.tabs[right_idx].shown && !pal_open;
+        let full_native = pal_open || !left_web || (split_sides.is_some() && !right_web);
+        let hdr_h = if split_pair.is_some() { self.split_head_h() } else { 0 };
+        let h = if full_native { r.bottom } else { top + hdr_h };
         if h == 0 {
             return;
         }
 
-        // Fast path when split view has WebView2 on both sides: only paint chrome + divider bar.
-        if let (Some((left_r, div_r, _)), true, true, false) = (split_pair, left_web, right_web, pal_open) {
+        // Fast path when split view has WebView2 on both sides: paint chrome + split headers + divider.
+        if let (Some((left_r, div_r, right_r)), Some((li, ri)), true, true, false) = (split_pair, split_sides, left_web, right_web, pal_open) {
             self.hits.clear();
+            let buf = Surface::new(dc, r.right, top + hdr_h);
             if top > 0 {
-                let buf = Surface::new(dc, r.right, top);
                 self.paint_chrome(&buf, r.right);
-                buf.copy_to(dc, 0, 0);
             }
+            {
+                let c = Canvas::new(&buf);
+                self.paint_split_header(&c, RECT { left: left_r.left, top, right: left_r.right, bottom: top + hdr_h }, li, true);
+                self.paint_split_header(&c, RECT { left: right_r.left, top, right: right_r.right, bottom: top + hdr_h }, ri, false);
+            }
+            buf.copy_to(dc, 0, 0);
             if side > 0 {
                 let bar = Surface::new(dc, side, (r.bottom - top).max(1));
                 self.paint_side(&bar, top);
@@ -784,8 +836,7 @@ impl App {
             {
                 let c = Canvas::new(&dbuf);
                 let k = self.col();
-                let local = rect(0, 0, div_w, div_h);
-                c.fill(&local, k.bar);
+                c.fill(&rect(0, 0, div_w, div_h), k.bar);
                 let g = self.glow(Hit::SplitDivider);
                 let grip = rect(1, (div_h - self.s(40)) / 2, (div_w - 2).max(2), self.s(40));
                 c.round(&grip, 2, op(lerp(k.hover, self.ac(), 0.35 + g * 0.65)));
@@ -799,15 +850,15 @@ impl App {
         self.hits.clear();
         let real = self.content;
 
-        if let (Some((left_r, div_r, right_r)), Some(si)) = (split_pair, split_idx) {
+        if let (Some((left_r, div_r, right_r)), Some((li, ri))) = (split_pair, split_sides) {
             let saved_scroll = self.scroll;
             let saved_max = self.scroll_max;
             if !left_web {
                 let lw = (left_r.right - left_r.left).max(1);
                 let part = Surface::new(dc, lw, h);
                 let from_h = self.hits.len();
-                self.content = RECT { left: 0, right: lw, top: real.top, bottom: real.bottom };
-                self.paint_pane(&part, self.active);
+                self.content = RECT { left: 0, right: lw, top: left_r.top, bottom: real.bottom };
+                self.paint_pane(&part, li);
                 for (hr, _) in &mut self.hits[from_h..] {
                     hr.left += left_r.left;
                     hr.right += left_r.left;
@@ -821,8 +872,8 @@ impl App {
                 let from_h = self.hits.len();
                 self.scroll = 0;
                 self.scroll_max = 0;
-                self.content = RECT { left: 0, right: rw, top: real.top, bottom: real.bottom };
-                self.paint_pane(&part, si);
+                self.content = RECT { left: 0, right: rw, top: right_r.top, bottom: real.bottom };
+                self.paint_pane(&part, ri);
                 for (hr, _) in &mut self.hits[from_h..] {
                     hr.left += right_r.left;
                     hr.right += right_r.left;
@@ -832,9 +883,10 @@ impl App {
                 self.scroll_max = saved_max;
                 part.place(&buf, right_r.left, 0);
             }
-            // Divider strip between panes
             let c = Canvas::new(&buf);
             let k = self.col();
+            self.paint_split_header(&c, RECT { left: left_r.left, top, right: left_r.right, bottom: top + hdr_h }, li, true);
+            self.paint_split_header(&c, RECT { left: right_r.left, top, right: right_r.right, bottom: top + hdr_h }, ri, false);
             c.fill(&div_r, k.bar);
             let g = self.glow(Hit::SplitDivider);
             let grip = rect(div_r.left + 1, (div_r.top + div_r.bottom - self.s(40)) / 2, (div_r.right - div_r.left - 2).max(2), self.s(40));
@@ -880,11 +932,12 @@ impl App {
             );
         }
         if split_pair.is_some() && !pal_open && (left_web || right_web) {
-            // Copy only the non-WebView2 areas to dc so WebView2 stays unobstructed.
-            if top > 0 {
-                let top_buf = Surface::new(dc, r.right, top);
+            // Copy top chrome + split header strip, divider, and any native pane without touching WebView2.
+            let strip_h = top + hdr_h;
+            if strip_h > 0 {
+                let top_buf = Surface::new(dc, r.right, strip_h);
                 unsafe {
-                    let _ = BitBlt(top_buf.dc, 0, 0, r.right, top, Some(buf.dc), 0, 0, SRCCOPY);
+                    let _ = BitBlt(top_buf.dc, 0, 0, r.right, strip_h, Some(buf.dc), 0, 0, SRCCOPY);
                 }
                 top_buf.copy_to(dc, 0, 0);
             }
@@ -1314,6 +1367,8 @@ impl App {
                 c.text("\u{E768}", &ir, &self.fonts.icon, ac, CENTER);
             } else if t.page == Page::Web && t.url.starts_with("https://notes.browso.local") {
                 c.text("\u{E70B}", &ir, &self.fonts.icon, ac, CENTER);
+            } else if t.page == Page::Web && t.url.starts_with("https://recorder.browso.local") {
+                c.text("\u{E7C8}", &ir, &self.fonts.icon, ac, CENTER);
             } else if t.page == Page::Web {
                 self.badge(c, &t.url, t.label(), x, iy, s(16), t.icon.as_ref());
             } else {
@@ -1327,6 +1382,7 @@ impl App {
                     Page::Epub => "\u{E736}",
                     Page::Notes => "\u{E70B}",
                     Page::Passwords => "\u{E72E}",
+                    Page::Recorder => "\u{E7C8}",
                     Page::Extensions => "\u{EA86}",
                     _ => "",
                 };
@@ -2359,7 +2415,8 @@ impl App {
     /// Header ribbon: gradient + volcano in Classic mode, or calm flat editorial header + hairline in Minimal/Safari mode.
     pub(super) fn hero(&self, c: &Canvas, r: RECT, title: &str, sub: &str, taken: i32) {
         let k = self.col();
-        let s = |v: i32| self.s(v);
+        let dpi = self.dpi;
+        let s = move |v: i32| v * dpi / 96;
         if self.minimal_ui() || self.safari_ui() {
             c.fill(&rect(r.left, r.bottom - 1, r.right - r.left, 1), k.hover);
             let w = (r.right - r.left - s(20) - taken).max(s(80));
@@ -3085,8 +3142,9 @@ impl App {
                         Item { look: Look::Half, ..item("\u{E736}", "EPUB Reader", "", Some(Ev::OpenMark("browso://epub".into()))) },
                         Item { look: Look::Half, ..item("\u{E70B}", "Notes", "", Some(Ev::OpenMark("browso://notes".into()))) },
                         Item { look: Look::Half, ..item("\u{E72E}", "Passwords", "", Some(Ev::OpenMark("browso://passwords".into()))) },
+                        Item { look: Look::Half, ..item("\u{E7C8}", "Screen Recorder", "", Some(Ev::OpenMark("browso://recorder".into()))) },
                         half("\u{E8E5}", "Buka berkas media", Cmd::OpenMedia),
-                        Item { look: Look::Half, ..item("\u{E737}", if self.split_active().is_some() { "Close split view" } else { "Split view" }, "", Some(Ev::SplitToggle(None))) },
+                        Item { look: Look::Slim, ..item("\u{E737}", if self.split_active().is_some() { "Close split view" } else { "Split view" }, "", Some(Ev::SplitToggle(None))) },
                         sep(),
                         step("\u{E738}", "", Cmd::ZoomOut),
                         step("", &format!("{:.0}%", zoom.unwrap_or(1.0) * 100.0), Cmd::ZoomReset),
@@ -4282,7 +4340,8 @@ impl App {
         let buf = Surface::new(dc, p.w, p.h);
         let c = Canvas::new(&buf);
         let k = self.col();
-        let s = |v: i32| self.s(v);
+        let dpi = self.dpi;
+        let s = move |v: i32| v * dpi / 96;
         let (ga, gb) = self.grad();
         let safari = self.safari_ui();
         let bg = if safari {

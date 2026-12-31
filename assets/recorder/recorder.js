@@ -1,0 +1,254 @@
+/* Browso Web Recorder — WebView2 getDisplayMedia + MediaRecorder mini-app */
+(function () {
+  "use strict";
+
+  const $ = (id) => document.getElementById(id);
+
+  window.browsoApplyTheme = function (theme, palette) {
+    if (theme && ["light", "sepia", "nordic", "dark", "black"].includes(theme)) {
+      document.documentElement.setAttribute("data-theme", theme);
+    }
+    if (palette) {
+      const r = document.documentElement.style;
+      if (palette.page) r.setProperty("--bg", palette.page);
+      if (palette.bar) r.setProperty("--bar", palette.bar);
+      if (palette.field) r.setProperty("--surface", palette.field);
+      if (palette.hover) r.setProperty("--hover", palette.hover);
+      if (palette.text) r.setProperty("--text", palette.text);
+      if (palette.dim) r.setProperty("--muted", palette.dim);
+      if (palette.accent) r.setProperty("--accent", palette.accent);
+      if (palette.accentHover) r.setProperty("--accent-hover", palette.accentHover);
+    }
+  };
+
+  const stage = document.querySelector(".stage");
+  const preview = $("preview");
+  const emptyCard = $("emptyCard");
+  const savedCard = $("savedCard");
+  const savedInfo = $("savedInfo");
+  const statusBadge = $("statusBadge");
+  const recDot = $("recDot");
+  const timerEl = $("timer");
+  const sizeLabel = $("sizeLabel");
+  const btnStart = $("btnStart");
+  const btnStartHero = $("btnStartHero");
+  const btnPause = $("btnPause");
+  const btnStop = $("btnStop");
+  const optSysAudio = $("optSysAudio");
+  const optMic = $("optMic");
+
+  let recorder = null;
+  let displayStream = null;
+  let micStream = null;
+  let audioCtx = null;
+  let sessionId = "";
+  let elapsedSec = 0;
+  let timerId = null;
+  let totalBytes = 0;
+  let sendChain = Promise.resolve();
+  let lastSavedPath = "";
+
+  function postHost(payload) {
+    if (window.chrome && window.chrome.webview) {
+      window.chrome.webview.postMessage(payload);
+    }
+  }
+
+  function formatTime(s) {
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const sec = s % 60;
+    const pad = (n) => String(n).padStart(2, "0");
+    return h > 0 ? `${pad(h)}:${pad(m)}:${pad(sec)}` : `${pad(m)}:${pad(sec)}`;
+  }
+
+  function formatBytes(b) {
+    if (b >= 1048576) return `${(b / 1048576).toFixed(1)} MB`;
+    return `${Math.max(1, Math.round(b / 1024))} KB`;
+  }
+
+  function pickMime() {
+    const prefs = [
+      "video/webm;codecs=vp9,opus",
+      "video/webm;codecs=vp8,opus",
+      "video/webm;codecs=vp9",
+      "video/webm",
+    ];
+    for (const m of prefs) {
+      if (window.MediaRecorder && MediaRecorder.isTypeSupported(m)) return m;
+    }
+    return "";
+  }
+
+  function blobToBase64(blob) {
+    return new Promise((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onload = () => {
+        const res = String(fr.result || "");
+        const idx = res.indexOf(",");
+        resolve(idx >= 0 ? res.slice(idx + 1) : res);
+      };
+      fr.onerror = reject;
+      fr.readAsDataURL(blob);
+    });
+  }
+
+  function stopTracks() {
+    [displayStream, micStream].forEach((s) => {
+      if (s) s.getTracks().forEach((t) => t.stop());
+    });
+    displayStream = null;
+    micStream = null;
+    if (audioCtx) {
+      audioCtx.close().catch(() => {});
+      audioCtx = null;
+    }
+    preview.srcObject = null;
+  }
+
+  function setUiRecording(on, paused) {
+    stage.classList.toggle("live", on);
+    emptyCard.hidden = on || savedCard.hidden === false;
+    recDot.hidden = !on || paused;
+    btnPause.hidden = !on;
+    btnStop.hidden = !on;
+    btnStart.hidden = on;
+    btnPause.textContent = paused ? "Resume" : "Pause";
+    statusBadge.textContent = on ? (paused ? "Paused" : "Recording") : "Ready";
+    statusBadge.classList.toggle("live", on && !paused);
+  }
+
+  async function startCapture() {
+    try {
+      savedCard.hidden = true;
+      emptyCard.hidden = true;
+      const wantAudio = !!optSysAudio.checked;
+      displayStream = await navigator.mediaDevices.getDisplayMedia({
+        video: { frameRate: { ideal: 30, max: 60 } },
+        audio: wantAudio,
+      });
+
+      let finalStream = displayStream;
+      const tracks = [...displayStream.getVideoTracks()];
+      const audioSources = [];
+      if (wantAudio && displayStream.getAudioTracks().length > 0) {
+        audioSources.push(new MediaStream(displayStream.getAudioTracks()));
+      }
+      if (optMic.checked) {
+        try {
+          micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          audioSources.push(micStream);
+        } catch (_) {}
+      }
+
+      if (audioSources.length === 1) {
+        audioSources[0].getAudioTracks().forEach((t) => tracks.push(t));
+        finalStream = new MediaStream(tracks);
+      } else if (audioSources.length > 1) {
+        audioCtx = new AudioContext();
+        const dest = audioCtx.createMediaStreamDestination();
+        audioSources.forEach((s) => audioCtx.createMediaStreamSource(s).connect(dest));
+        dest.stream.getAudioTracks().forEach((t) => tracks.push(t));
+        finalStream = new MediaStream(tracks);
+      }
+
+      preview.srcObject = displayStream;
+      displayStream.getVideoTracks()[0].addEventListener("ended", () => {
+        if (recorder && recorder.state !== "inactive") stopCapture();
+      });
+
+      const mime = pickMime();
+      sessionId = `web-${Date.now()}`;
+      totalBytes = 0;
+      elapsedSec = 0;
+      sendChain = Promise.resolve();
+      timerEl.textContent = "00:00";
+      sizeLabel.textContent = "0 KB";
+
+      postHost({ __browso_rec: "start", id: sessionId, ext: "webm" });
+
+      recorder = mime
+        ? new MediaRecorder(finalStream, { mimeType: mime, videoBitsPerSecond: 6_000_000 })
+        : new MediaRecorder(finalStream);
+
+      recorder.ondataavailable = (ev) => {
+        if (!ev.data || ev.data.size === 0) return;
+        const chunk = ev.data;
+        totalBytes += chunk.size;
+        sizeLabel.textContent = formatBytes(totalBytes);
+        const idCopy = sessionId;
+        sendChain = sendChain.then(async () => {
+          const b64 = await blobToBase64(chunk);
+          postHost({ __browso_rec: "chunk", id: idCopy, data: b64 });
+        }).catch(() => {});
+      };
+
+      recorder.onstop = () => {
+        const idCopy = sessionId;
+        const durMs = elapsedSec * 1000;
+        const bytes = totalBytes;
+        clearInterval(timerId);
+        timerId = null;
+        stopTracks();
+        statusBadge.textContent = "Saving…";
+        sendChain.then(() => {
+          postHost({ __browso_rec: "finish", id: idCopy, duration_ms: durMs, bytes });
+        });
+      };
+
+      recorder.start(1000);
+      setUiRecording(true, false);
+      timerId = setInterval(() => {
+        if (recorder && recorder.state === "recording") {
+          elapsedSec += 1;
+          timerEl.textContent = formatTime(elapsedSec);
+        }
+      }, 1000);
+    } catch (err) {
+      stopTracks();
+      emptyCard.hidden = false;
+      setUiRecording(false, false);
+      statusBadge.textContent = "Canceled";
+    }
+  }
+
+  function stopCapture() {
+    if (recorder && recorder.state !== "inactive") {
+      recorder.stop();
+    }
+    setUiRecording(false, false);
+  }
+
+  window.__browsoRecSaved = function (fileName, path, bytes) {
+    lastSavedPath = path || "";
+    savedInfo.textContent = `${fileName} (${formatBytes(bytes || totalBytes)})`;
+    emptyCard.hidden = true;
+    savedCard.hidden = false;
+    statusBadge.textContent = "Saved";
+    statusBadge.classList.remove("live");
+  };
+
+  btnStart.addEventListener("click", startCapture);
+  btnStartHero.addEventListener("click", startCapture);
+  btnStop.addEventListener("click", stopCapture);
+  btnPause.addEventListener("click", () => {
+    if (!recorder) return;
+    if (recorder.state === "recording") {
+      recorder.pause();
+      setUiRecording(true, true);
+    } else if (recorder.state === "paused") {
+      recorder.resume();
+      setUiRecording(true, false);
+    }
+  });
+  $("btnPlaySaved").addEventListener("click", () => {
+    if (lastSavedPath) postHost({ __browso_rec: "play", path: lastSavedPath });
+  });
+  $("btnRecordAgain").addEventListener("click", () => {
+    savedCard.hidden = true;
+    emptyCard.hidden = false;
+    statusBadge.textContent = "Ready";
+  });
+  $("btnBackHub").addEventListener("click", () => postHost({ __browso_rec: "hub" }));
+  $("btnDownloads").addEventListener("click", () => postHost({ __browso_rec: "downloads" }));
+})();
