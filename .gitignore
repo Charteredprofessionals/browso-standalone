@@ -1,0 +1,19 @@
+# Build & release outputs
+/target/
+/dist/
+/legacy-v1/target/
+
+# Temp / crash-recovery files
+*.tmp
+*.rusak
+*.log
+*.bak
+
+# Local credentials (never commit)
+google.json
+.env
+.env.local
+client_secret.json
+
+# Node (Cloudflare OAuth worker)
+/server/node_modules/

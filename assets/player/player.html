@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Browso Media Player</title>
+  <script>
+    (function () {
+      try {
+        var p = new URLSearchParams(window.location.search);
+        var t = p.get('theme');
+        if (t && ['light','sepia','nordic','dark','black'].indexOf(t) !== -1) {
+          document.documentElement.setAttribute('data-theme', t);
+        }
+        var ac = p.get('accent');
+        var ach = p.get('accentHover');
+        if (ac) document.documentElement.style.setProperty('--accent', '#' + ac.replace('#', ''));
+        if (ach) document.documentElement.style.setProperty('--accent-hover', '#' + ach.replace('#', ''));
+      } catch (_) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="player.css">
+  <script src="hls.min.js"></script>
+  <script src="dash.all.min.js"></script>
+</head>
+<body>
+  <div class="player-shell" id="playerShell">
+    <!-- Compact Top Bar -->
+    <header class="topbar" id="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">B</span>
+        <span class="track-title" id="trackTitle">Media Player</span>
+        <span class="meta-badge" id="metaBadge" hidden></span>
+      </div>
+      <div class="topbar-actions">
+        <button class="btn" id="btnOpenFiles" title="Open video or audio files">Open</button>
+        <button class="btn" id="btnOpenFolder" title="Open folder as playlist">Folder</button>
+        <button class="btn" id="btnEq" title="Equalizer">EQ</button>
+        <button class="btn btn-accent" id="btnQueue" title="Toggle queue (Q)">Queue (<span id="queueCount">0</span>)</button>
+      </div>
+    </header>
+
+    <!-- Main Stage -->
+    <main class="stage" id="stage">
+      <video id="video" playsinline preload="metadata"></video>
+
+      <!-- Minimal Audio Card -->
+      <div class="audio-card" id="audioCard" hidden>
+        <div class="audio-disc" id="audioDisc">♪</div>
+        <div class="audio-name" id="audioName">Audio Track</div>
+        <div class="audio-sub" id="audioSub">Local Audio</div>
+      </div>
+
+      <!-- Subtitle Overlay -->
+      <div class="subtitle-box" id="subtitleBox" hidden></div>
+
+      <!-- OSD Toast -->
+      <div class="osd" id="osd" hidden></div>
+
+      <!-- Compact Empty / Drop Overlay -->
+      <div class="empty-overlay" id="emptyOverlay">
+        <div class="empty-card" id="emptyCard">
+          <div class="hero-icon" aria-hidden="true">▶</div>
+          <h1>Browso Media Player</h1>
+          <p class="empty-sub">Drop video, audio, or subtitle files here — or paste a direct/HLS/DASH link.</p>
+          <div class="empty-actions">
+            <button class="btn btn-accent btn-lg" id="btnHeroFiles">Choose Files</button>
+            <button class="btn btn-lg" id="btnHeroFolder">Open Folder</button>
+          </div>
+          <form class="stream-form" id="streamForm">
+            <input type="text" id="streamInput" placeholder="https://example.com/video.mp4 or .m3u8" autocomplete="off">
+            <button class="btn btn-accent" type="submit">Play</button>
+          </form>
+          <div class="formats">MP4 · MKV · WEBM · MOV · MP3 · FLAC · WAV · M3U8 · MPD · SRT · VTT · ASS</div>
+        </div>
+      </div>
+    </main>
+
+    <!-- Compact Subtitle Popover -->
+    <div class="popover" id="subPopover" hidden>
+      <div class="popover-head">
+        <span>Subtitles</span>
+        <button class="icon-btn" id="btnCloseSub" aria-label="Close">×</button>
+      </div>
+      <div class="sub-list" id="subList"></div>
+      <div class="popover-row">
+        <button class="btn btn-sm" id="btnLoadSub">+ Load File</button>
+        <div class="sync-group">
+          <button class="btn btn-sm" id="btnSubMinus" title="Shift -0.5s">-0.5s</button>
+          <span class="sync-val" id="subOffsetVal">0.0s</span>
+          <button class="btn btn-sm" id="btnSubPlus" title="Shift +0.5s">+0.5s</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Compact EQ Popover -->
+    <div class="popover popover-eq" id="eqPopover" hidden>
+      <div class="popover-head">
+        <span>Equalizer</span>
+        <div class="eq-head-actions">
+          <select id="eqPreset" class="select-sm" aria-label="EQ Preset">
+            <option value="flat">Flat</option>
+            <option value="bass">Bass</option>
+            <option value="vocal">Vocal</option>
+            <option value="cinema">Cinema</option>
+            <option value="night">Night</option>
+          </select>
+          <button class="btn btn-sm" id="btnEqReset">Reset</button>
+          <button class="icon-btn" id="btnCloseEq" aria-label="Close">×</button>
+        </div>
+      </div>
+      <div class="eq-bands" id="eqBands"></div>
+      <label class="eq-comp">
+        <input type="checkbox" id="compToggle">
+        <span>Night mode compressor</span>
+      </label>
+    </div>
+
+    <!-- Compact Floating Control Bar -->
+    <footer class="controls" id="controls">
+      <div class="seek-row" id="seekRow">
+        <div class="seek-track">
+          <div class="seek-buf" id="seekBuf"></div>
+          <div class="seek-fill" id="seekFill"></div>
+        </div>
+        <div class="seek-tip" id="seekTip">00:00</div>
+      </div>
+      <div class="ctrl-row">
+        <div class="ctrl-group">
+          <button class="icon-btn" id="btnPrev" title="Previous (Shift+N)">⏮</button>
+          <button class="icon-btn" id="btnBack" title="Back 10s (J)">↺</button>
+          <button class="icon-btn play-btn" id="btnPlay" title="Play/Pause (Space)">▶</button>
+          <button class="icon-btn" id="btnFwd" title="Forward 10s (L)">↻</button>
+          <button class="icon-btn" id="btnNext" title="Next (N)">⏭</button>
+          <span class="time-text"><strong id="curTime">00:00</strong> / <span id="totTime">00:00</span></span>
+          <button class="icon-btn" id="btnMute" title="Mute (M)">🔊</button>
+          <input type="range" class="vol-slider" id="volSlider" min="0" max="150" value="100" aria-label="Volume">
+          <span class="vol-val" id="volVal">100%</span>
+        </div>
+        <div class="ctrl-group">
+          <button class="btn btn-sm" id="btnSub" title="Subtitles (S)">CC</button>
+          <select class="select-sm" id="speedSelect" title="Playback speed ([ / ])">
+            <option value="0.5">0.5×</option>
+            <option value="0.75">0.75×</option>
+            <option value="1" selected>1.0×</option>
+            <option value="1.25">1.25×</option>
+            <option value="1.5">1.5×</option>
+            <option value="2">2.0×</option>
+            <option value="2.5">2.5×</option>
+          </select>
+          <select class="select-sm" id="aspectSelect" title="Aspect ratio">
+            <option value="contain" selected>Fit</option>
+            <option value="cover">Fill</option>
+            <option value="16-9">16:9</option>
+            <option value="4-3">4:3</option>
+          </select>
+          <button class="icon-btn" id="btnSnap" title="Snapshot PNG (C)">◎</button>
+          <button class="icon-btn" id="btnPip" title="Picture-in-Picture (P)">⧉</button>
+          <button class="icon-btn" id="btnFull" title="Fullscreen (F)">⛶</button>
+        </div>
+      </div>
+    </footer>
+
+    <!-- Right-Docked Queue Drawer -->
+    <aside class="queue-drawer" id="queueDrawer" aria-label="Playlist queue">
+      <div class="drawer-head">
+        <span>Queue</span>
+        <button class="icon-btn" id="btnCloseQueue" aria-label="Close queue">×</button>
+      </div>
+      <div class="queue-list" id="queueList"></div>
+      <div class="drawer-foot">
+        <div class="drawer-foot-left">
+          <button class="btn btn-sm" id="btnShuffle" title="Shuffle">Shuffle</button>
+          <button class="btn btn-sm" id="btnLoop" title="Loop mode">Loop: Off</button>
+        </div>
+        <button class="btn btn-sm btn-danger" id="btnClearQueue">Clear</button>
+      </div>
+    </aside>
+
+    <!-- Hidden Pickers -->
+    <input type="file" id="fileInput" multiple accept="video/*,audio/*,.mkv,.mp4,.webm,.mov,.avi,.ts,.mp3,.flac,.wav,.ogg,.m4a,.aac,.opus,.srt,.vtt,.ass,.ssa" hidden>
+    <input type="file" id="folderInput" webkitdirectory directory multiple hidden>
+    <input type="file" id="subInput" multiple accept=".srt,.vtt,.ass,.ssa" hidden>
+  </div>
+
+  <script src="srt-parser.js"></script>
+  <script src="player.js"></script>
+</body>
+</html>
