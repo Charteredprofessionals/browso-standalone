@@ -1609,7 +1609,7 @@ impl App {
         }
     }
 
-    /// Theme choices as strips in their own gradient.
+    /// Theme choices: sleek circular accent dots inside an inset card (Safari), or gradient strips (Classic/Minimal).
     fn set_themes(&mut self, c: &Canvas, f: &mut Flow) {
         if !self.want(f, &THEMES.map(|t| t.0)) {
             return;
@@ -1618,6 +1618,43 @@ impl App {
         let dpi = self.dpi;
         let s = move |v: i32| v * dpi / 96;
         let n = THEMES.len() as i32;
+        if self.safari_ui() {
+            let cols = if f.w >= s(580) { 12 } else if f.w >= s(420) { 6 } else { 4 };
+            let rows = (n + cols - 1) / cols;
+            let row_h = s(64);
+            let card_h = rows * row_h + s(24);
+            let card = self.next(c, f, card_h);
+            let card = RECT { left: f.x, right: f.x + f.w, top: card.top, bottom: card.top + card_h };
+            let card_bg = lerp(k.page, k.field, 0.55);
+            let border = lerp(k.hover, k.dim, 0.16);
+            c.round(&card, s(12), op(border));
+            c.round(&inset(&card, 1), s(11), op(card_bg));
+            self.last_row.set((i32::MIN, 0));
+            let cell_w = (f.w - s(24)) / cols;
+            let dot = s(28);
+            for (i, t) in THEMES.iter().enumerate() {
+                let cx = f.x + s(12) + (i as i32 % cols) * cell_w + cell_w / 2;
+                let cy = card.top + s(14) + (i as i32 / cols) * row_h + s(18);
+                let dr = rect(cx - dot / 2, cy - dot / 2, dot, dot);
+                let hit = Hit::Set(ACCENT, i as u8);
+                let (on, g, a, b) = (self.set.accent == i, self.glow(hit), op(t.1), op(t.2));
+                if on {
+                    c.round(&inset(&dr, -s(4)), (dot + s(8)) / 2, op(lerp(t.1, t.2, 0.5)));
+                    c.round(&inset(&dr, -s(2)), (dot + s(4)) / 2, op(card_bg));
+                } else if g > 0.0 {
+                    c.round(&inset(&dr, -s(3)), (dot + s(6)) / 2, ((g * 140.0) as u32) << 24 | lerp(t.1, t.2, 0.5));
+                    c.round(&inset(&dr, -s(1)), (dot + s(2)) / 2, op(card_bg));
+                }
+                c.round2(&dr, dot / 2, a, b);
+                if on {
+                    c.text("\u{E73E}", &dr, &self.fonts.icon, 0xffffff, CENTER);
+                }
+                let lr = rect(cx - cell_w / 2, dr.bottom + s(6), cell_w, s(18));
+                c.text(tr(t.0), &lr, if on { &self.fonts.semi } else { &self.fonts.small }, if on { k.text } else { lerp(k.dim, k.text, g) }, CENTER);
+                self.hits.push((rect(cx - cell_w / 2, card.top + s(10) + (i as i32 / cols) * row_h, cell_w, row_h - s(4)), hit));
+            }
+            return;
+        }
         let cols = if f.w >= s(560) { 6 } else if f.w >= s(380) { 4 } else { 3 };
         let tw = (f.w - (cols - 1) * s(14)) / cols;
         let step = s(72);
@@ -1649,12 +1686,15 @@ impl App {
         let s = move |v: i32| v * dpi / 96;
         let (more, pick) = (if self.walls_all { "Tampilkan sedikit" } else { "Lihat semua" }, "Pilih gambar");
         let bw = [more, pick].map(|t| c.text_width(tr(t), &self.fonts.semi) + s(40));
-        let beside = f.w >= s(520) + bw[0].max(bw[1]);
-        let room = if beside { f.w - bw[0].max(bw[1]) - s(32) } else { f.w };
+        let safari = self.safari_ui();
+        let pad = if safari { s(18) } else { 0 };
+        let inner_w = f.w - 2 * pad;
+        let beside = inner_w >= s(500) + bw[0].max(bw[1]);
+        let room = if beside { inner_w - bw[0].max(bw[1]) - s(24) } else { inner_w };
         // All of them fill the whole width.
-        let cols = if self.walls_all { ((f.w + s(14)) / s(194)).max(2) } else { 3 };
-        let tw = if self.walls_all { (f.w - (cols - 1) * s(14)) / cols } else { ((room - s(28)) / 3).min(s(210)) };
-        let (th, step) = (tw * 9 / 16, tw * 9 / 16 + s(38));
+        let cols = if self.walls_all { ((inner_w + s(14)) / s(194)).max(2) } else { 3 };
+        let tw = if self.walls_all { (inner_w - (cols - 1) * s(14)) / cols } else { ((room - s(28)) / 3).min(s(200)) };
+        let (th, step) = (tw * 9 / 16, tw * 9 / 16 + s(34));
         let used = if self.set.wallpaper.starts_with("file:") {
             OWN_TILE
         } else if self.plain_wall() {
@@ -1665,7 +1705,19 @@ impl App {
         let tiles: Vec<usize> = if self.walls_all { (0..=PLAIN_TILE).collect() } else { vec![0, 1, used.max(2)] };
         let side = beside && !self.walls_all;
         let h = (tiles.len() as i32 + cols - 1) / cols * step;
-        let top = self.next(c, f, h + if side { 0 } else { s(48) }).top + s(4);
+        let card_h = h + if side { 0 } else { s(48) } + if safari { s(28) } else { 0 };
+        let top_raw = self.next(c, f, card_h).top;
+        let (x0, top) = if safari {
+            let card = rect(f.x, top_raw, f.w, card_h);
+            let card_bg = lerp(k.page, k.field, 0.55);
+            let border = lerp(k.hover, k.dim, 0.16);
+            c.round(&card, s(12), op(border));
+            c.round(&inset(&card, 1), s(11), op(card_bg));
+            self.last_row.set((i32::MIN, 0));
+            (f.x + pad, top_raw + s(16))
+        } else {
+            (f.x, top_raw + s(4))
+        };
         self.make_thumbs(buf.dc, tw, th);
         let own = self.set.wallpaper.strip_prefix("file:").map(str::to_string);
         if own.is_some() && self.own_thumb.as_ref().is_none_or(|(n, t)| Some(n) != own.as_ref() || t.w != tw) {
@@ -1678,13 +1730,13 @@ impl App {
         }
         for (n, i) in tiles.into_iter().enumerate() {
             let n = n as i32;
-            self.wall_tile(c, buf, rect(f.x + n % cols * (tw + s(14)), top + n / cols * step, tw, th), i, k.page);
+            self.wall_tile(c, buf, rect(x0 + n % cols * (tw + s(14)), top + n / cols * step, tw, th), i, k.page);
         }
         let (a, b) = if side {
-            let x = f.x + 3 * (tw + s(14)) + s(4);
+            let x = x0 + 3 * (tw + s(14)) + s(4);
             (rect(x, top + th / 2 - s(41), bw[0], s(36)), rect(x, top + th / 2 + s(5), bw[1], s(36)))
         } else {
-            (rect(f.x, top + h, bw[0], s(36)), rect(f.x + bw[0] + s(10), top + h, bw[1], s(36)))
+            (rect(x0, top + h, bw[0], s(36)), rect(x0 + bw[0] + s(10), top + h, bw[1], s(36)))
         };
         self.pill(c, a, "", more, Hit::Set(BUTTON, 18), false);
         self.pill(c, b, "", pick, Hit::Set(BUTTON, 19), false);
@@ -1734,14 +1786,15 @@ impl App {
                 self.set_toggle(c, f, "Lengkapi alamat saat mengetik", "Dari bookmark dan situs yang pernah kamu buka, lalu tekan Enter", 18);
             }
             LOOK => {
+                // macOS System Settings order: Appearance (Mode + Style) -> Accent color -> Wallpaper -> Window
+                self.set_pick(c, f, "Mode warna", "Auto follows Windows. Choose Light, Sepia, Nordic, Dark, or Oled", &MODE_LABELS, mode_to_seg(self.set.mode), MODE);
+                self.set_pick(c, f, "UI style", "Classic gradient, Minimal editorial (Notes), or Safari macOS Sequoia glass", &UI_STYLE_LABELS, self.set.ui_style.min(2) as usize, UI_STYLE);
                 self.group(f, "Tema");
                 self.set_themes(c, f);
                 self.group(f, "Wallpaper");
                 self.set_walls(c, buf, f);
                 self.set_toggle(c, f, "Kawah Hidup", "Lava di wallpaper Kawah membesar saat memori naik, langitnya ikut jam", 3);
                 self.group(f, "Jendela");
-                self.set_pick(c, f, "Mode warna", "Auto follows Windows. Choose Light, Sepia, Nordic, Dark, or Oled", &MODE_LABELS, mode_to_seg(self.set.mode), MODE);
-                self.set_pick(c, f, "UI style", "Classic gradient, Minimal editorial (Notes), or Safari macOS Sequoia glass", &UI_STYLE_LABELS, self.set.ui_style.min(2) as usize, UI_STYLE);
                 let sel = SCALES.iter().position(|v| *v == self.set.scale).unwrap_or(1);
                 self.set_pick(c, f, "Ukuran tampilan", "Tab, toolbar, dan menu. Halaman web tidak ikut", &["90%", "100%", "110%", "125%", "150%"], sel, SCALE);
                 self.set_toggle(c, f, "Tampilan ringkas", "Bar tab dan toolbar lebih pendek, halaman lebih luas", 10);
@@ -2106,14 +2159,22 @@ impl App {
                 c.round(&r, s(10), ((v * 255.0) as u32) << 24 | k.field);
             }
             let fg = if on { k.text } else { lerp(k.dim, k.text, v.max(0.5)) };
-            let icon_fg = if minimal {
-                if on { k.text } else { lerp(k.dim, k.text, v) }
-            } else if on {
-                ac
+            if self.safari_ui() {
+                let bsz = (r.bottom - r.top - s(8)).clamp(s(18), s(24));
+                let badge = rect(r.left + s(10), (r.top + r.bottom - bsz) / 2, bsz, bsz);
+                let tint = if on { ac } else { lerp(k.hover, k.dim, 0.25) };
+                c.round(&badge, s(6), op(tint));
+                c.text(g, &badge, &self.fonts.icon, if on { 0xffffff } else { k.text }, CENTER);
             } else {
-                lerp(k.dim, k.text, v)
-            };
-            c.text(g, &rect(r.left + s(12), r.top, s(22), r.bottom - r.top), &self.fonts.icon, icon_fg, CENTER);
+                let icon_fg = if minimal {
+                    if on { k.text } else { lerp(k.dim, k.text, v) }
+                } else if on {
+                    ac
+                } else {
+                    lerp(k.dim, k.text, v)
+                };
+                c.text(g, &rect(r.left + s(12), r.top, s(22), r.bottom - r.top), &self.fonts.icon, icon_fg, CENTER);
+            }
             if wide {
                 c.text(tr(name), &rect(r.left + s(46), r.top, r.right - r.left - s(54), r.bottom - r.top), if minimal && !on { &self.fonts.ui } else { &self.fonts.bold }, fg, LEFT);
             }

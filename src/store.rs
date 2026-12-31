@@ -105,8 +105,8 @@ pub struct Settings {
     pub no_complete: bool,
     /// Size of Madify's own interface in percent; web pages have their own zoom.
     pub scale: u32,
-    /// Internal pages & Settings visual style: 0 = Classic (gradient/pill), 1 = Minimal (editorial, matches Browso Notes), 2 = Safari (macOS Sequoia glass).
-    #[serde(default)]
+    /// Internal pages & Settings visual style: 0 = Classic (gradient/pill), 1 = Minimal (editorial, matches Browso Notes), 2 = Safari (macOS Sequoia glass, default).
+    #[serde(default = "default_ui_style")]
     pub ui_style: u8,
     // --- IDM / Download Manager ---
     /// Parallel byte-range connections for IDM-accelerated downloads (1..=16).
@@ -158,6 +158,7 @@ pub const PLAYER_SPEEDS: [f32; 5] = [0.75, 1.0, 1.25, 1.5, 2.0];
 pub const EPUB_SIZES: [i32; 5] = [15, 17, 19, 22, 26];
 
 fn default_true() -> bool { true }
+fn default_ui_style() -> u8 { 2 }
 fn default_dl_segments() -> usize { 8 }
 fn default_player_volume() -> u8 { 100 }
 fn default_player_speed() -> u8 { 1 }
@@ -219,7 +220,7 @@ impl Default for Settings {
             search_own: String::new(),
             no_complete: false,
             scale: 100,
-            ui_style: 0,
+            ui_style: 2,
             dl_segments: 8,
             media_grab: true,
             dl_show_page: true,
