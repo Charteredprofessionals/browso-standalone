@@ -134,8 +134,12 @@ impl App {
             ),
             _ => {
                 let ready = google::config(&self.dir).is_some();
-                let sub = if ready { tr("Nama dan foto profilmu tampil di Browso") } else { tr("Versi ini belum mendukung login Google. Semua fitur lain tetap jalan tanpa akun.") };
-                (tr("Belum masuk").to_string(), sub.to_string(), if ready { "Masuk dengan Google" } else { "" }, Hit::Login, ready)
+                let (head, sub) = if ready {
+                    (tr("Belum masuk").to_string(), tr("Nama dan foto profilmu tampil di Browso").to_string())
+                } else {
+                    ("Local-first profile".to_string(), "No account required — bookmarks, history, notes & passwords stay on this PC.".to_string())
+                };
+                (head, sub, if ready { "Masuk dengan Google" } else { "" }, Hit::Login, ready)
             }
         };
         let bw = if label.is_empty() { 0 } else { c.text_width(tr(label), &self.fonts.semi) + s(40) };

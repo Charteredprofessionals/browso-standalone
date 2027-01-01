@@ -26,19 +26,19 @@ pub struct Config {
     user: String,
 }
 
-/// Madify's Client ID. It is public: it appears in the address of the sign-in page.
-const CLIENT_ID: &str = "777756299483-cto76p1607tklavl1kfi418hd6nlncbn.apps.googleusercontent.com";
+/// Optional OAuth Client ID. Kept empty in Browso's default local-first builds so no third-party branding or
+/// external sign-in service is used. Power users may supply their own `google.json` in the data folder or next to the exe.
+const CLIENT_ID: &str = "";
 
-/// The helper that adds the client secret to token requests (see the server folder), so that the secret is never
-/// part of the app. Sign-in is off while this is empty.
-const SERVER: &str = "https://madify-login.madriztra.workers.dev";
+/// Optional helper that adds the client secret to token requests. Sign-in is disabled while empty.
+const SERVER: &str = "";
 
-/// The sign-in setup: a google.json (a file from Google Cloud) in the data folder or next to the exe when there is
-/// one, otherwise Madify's own Client ID with the helper.
+/// The sign-in setup: a `google.json` (a Desktop OAuth file from Google Cloud) in the data folder or next to the
+/// exe when present, otherwise `None` (local-first, no account required).
 pub fn config(dir: &Path) -> Option<Config> {
     let exe = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("google.json")));
     let raw = [Some(dir.join("google.json")), exe].into_iter().flatten().find_map(|p| std::fs::read(p).ok());
-    let Some(raw) = raw else { return own(SERVER) };
+    let Some(raw) = raw else { return own(CLIENT_ID, SERVER) };
     let v: serde_json::Value = serde_json::from_slice(&raw).ok()?;
     let v = v.get("installed")?;
     Some(Config {
@@ -50,10 +50,10 @@ pub fn config(dir: &Path) -> Option<Config> {
     })
 }
 
-fn own(server: &str) -> Option<Config> {
-    let token = FAKE.map(|f| format!("{f}/token")).or_else(|| (!server.is_empty()).then(|| format!("{server}/token")))?;
+fn own(client_id: &str, server: &str) -> Option<Config> {
+    let token = FAKE.map(|f| format!("{f}/token")).or_else(|| (!client_id.is_empty() && !server.is_empty()).then(|| format!("{server}/token")))?;
     Some(Config {
-        id: CLIENT_ID.into(),
+        id: client_id.into(),
         secret: String::new(),
         auth: "https://accounts.google.com/o/oauth2/v2/auth".into(),
         token,
@@ -228,7 +228,7 @@ pub fn login(cfg: &Config, stop: &AtomicBool, drive: bool, open: impl FnOnce(&st
     let l = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
     let back = format!("http://127.0.0.1:{}", l.local_addr().map_err(|e| e.to_string())?.port());
     let (state, verifier) = (random()?, random()?);
-    // Scope drive.appdata: hidden storage just for Madify in the user's Google Drive (for sync).
+    // Scope drive.appdata: hidden storage just for Browso in the user's Google Drive (for optional sync).
     // access_type=offline + prompt=consent make Google return a refresh token (to sync without signing in again).
     let extra = if drive { "%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fdrive.appdata&access_type=offline&prompt=consent" } else { "&prompt=select_account" };
     open(&format!(
@@ -305,7 +305,7 @@ pub fn drive_upload(token: &str, name: &str, data: &[u8]) -> Result<(), String> 
             http("PATCH", &url, &format!("{auth}\r\nContent-Type: application/json"), data)?;
         }
         None => {
-            let bound = "madifysync8b3f1";
+            let bound = "browsosync8b3f1";
             let meta = format!("{{\"name\":{},\"parents\":[\"appDataFolder\"]}}", serde_json::Value::String(name.into()));
             let mut body = Vec::new();
             body.extend_from_slice(
@@ -332,11 +332,12 @@ mod tests {
         assert_eq!(enc("a b/ñ"), "a%20b%2F%C3%B1");
     }
 
-    /// Without a google.json the secret must not be part of any request.
+    /// Without a google.json, sign-in is disabled by default and the secret must not be part of any request.
     #[test]
     fn tanpa_kunci() {
-        assert!(own("").is_none() || FAKE.is_some());
-        let mut cfg = own("https://bantu.test").unwrap();
+        assert!(own("", "").is_none() || FAKE.is_some());
+        assert!(own(CLIENT_ID, SERVER).is_none() || FAKE.is_some());
+        let mut cfg = own("id-uji", "https://bantu.test").unwrap();
         assert!(FAKE.is_some() || cfg.token == "https://bantu.test/token");
         assert!(!client(&cfg).contains("client_secret"));
         cfg.secret = "s".into();

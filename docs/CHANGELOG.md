@@ -4,6 +4,17 @@ All notable changes to the standalone Browso browser are documented here.
 
 ---
 
+## [1.4.2] — 2027-01-01
+
+**Release:** https://github.com/Charteredprofessionals/browso-standalone/releases/tag/v1.4.2  
+**Website:** https://charteredprofessionals.github.io/browso-standalone/
+
+### Changed
+- **Safari / macOS Sequoia Translate Popover:** Split the tall 28-row Translate menu (`src/ui.rs`, `src/app.rs`) into a compact `Look::Slim` popover (`310` logical px: `Translate page`, site Always/Never toggles, `Auto-translate all websites`, `Quick translate on selection`, and `Target language ›`) plus a dedicated `Modal::TranslateLangs` 2-column `Look::Half` picker (`360` logical px) with leading macOS-style checkmarks for all 22 target languages.
+- **Local-First Account & OAuth Cleanup:** Removed upstream Madify's hardcoded Google OAuth `CLIENT_ID` and Cloudflare Worker `SERVER` from `src/google.rs` (default builds stay strictly local-first with no third-party sign-in UI or Drive sync note in **Settings → Account and data**). Renamed `madify-sync.json` → `browso-sync.json` (`src/sync.rs`) and `madifysync8b3f1` → `browsosync8b3f1` (`src/google.rs`).
+
+---
+
 ## [1.4.1] — 2027-01-01
 
 **Release:** https://github.com/Charteredprofessionals/browso-standalone/releases/tag/v1.4.1  

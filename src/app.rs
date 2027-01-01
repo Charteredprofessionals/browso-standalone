@@ -312,6 +312,8 @@ pub enum Ev {
     TrNeverToggle(String),
     TrLang(String),
     TrLangDefault(String),
+    TrMenu,
+    TrLangMenu,
     /// A `.crx` file was chosen: read and install it.
     CrxPicked(PathBuf),
     /// The network delivered a video, a sound, or a playlist to this tab.
@@ -380,6 +382,7 @@ pub enum Modal {
     RowMenu(usize),
     ExtMenu,
     TranslateMenu,
+    TranslateLangs,
     MediaMenu,
     /// Right-click menu of one extension icon on the toolbar.
     ExtOne(usize),
@@ -2591,6 +2594,8 @@ impl App {
                     }
                 }
             }
+            Ev::TrMenu => self.modals.push(Modal::TranslateMenu),
+            Ev::TrLangMenu => self.modals.push(Modal::TranslateLangs),
             Ev::LoadCrx if !self.private => self.modals.push(Modal::LoadCrx),
             Ev::LoadCrx => {}
             Ev::LoadFolder if !self.private => self.modals.push(Modal::LoadFolder),

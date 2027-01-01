@@ -2233,14 +2233,14 @@ impl App {
                 }
             }
             ACCOUNT => {
-                f.also = "Google";
-                if self.want(f, &["Akun", "Masuk dengan Google", "Keluar dari akun"]) {
+                let has_google = crate::google::config(&self.dir).is_some();
+                f.also = if has_google { "Google Sync Account" } else { "Local Profile Privacy" };
+                if self.want(f, &["Akun", "Masuk dengan Google", "Keluar dari akun", "Local-first profile"]) {
                     let r = self.next(c, f, s(116));
                     self.account_card(c, rect(f.x, r.top, f.w, s(104)));
                 }
-                self.set_note(c, f, "Privasi akun", "Hanya nama, email, dan foto yang disimpan, di komputer ini saja");
-                // Sync goes through the Google account, so it is left out of builds that cannot sign in.
-                if self.account.is_some() || crate::google::config(&self.dir).is_some() {
+                if self.account.is_some() || has_google {
+                    self.set_note(c, f, "Privasi akun", "Hanya nama, email, dan foto yang disimpan, di komputer ini saja");
                     self.set_toggle(c, f, "Sinkron antarperangkat (opsional)", "Menyalin bookmark, riwayat, dan pengaturan ke Google Drive milikmu", 7);
                 }
                 self.group(f, "Data");
@@ -2957,7 +2957,7 @@ impl App {
                     }
                     self.save_settings();
                 }
-                27 => self.modals.push(Modal::TranslateMenu),
+                27 => self.modals.push(Modal::TranslateLangs),
                 28 => self.open_name(TR_SITE_NEW, ""),
                 29 => self.open_name(TR_NEVER_NEW, ""),
                 _ => self.handle(Ev::Douse),
@@ -3456,35 +3456,53 @@ impl App {
                 }
                 Modal::TranslateMenu => {
                     let t = &self.tabs[self.active];
-                    let row = |glyph, text: String, on, ev| Item { look: Look::Row, glyph, text, key: String::new(), on, ev };
+                    let slim = |glyph, text: String, key: String, on, ev| Item { look: Look::Slim, glyph, text, key, on, ev };
                     let mut v = vec![if t.translating {
-                        item("\u{E711}", "Menerjemahkan… klik untuk batal", "", Some(Ev::TrRestore))
+                        slim("\u{E711}", tr("Menerjemahkan… klik untuk batal").into(), String::new(), false, Some(Ev::TrRestore))
                     } else if t.translated {
-                        item("\u{E72C}", "Tampilkan halaman asli", &keys::text(Cmd::Translate), Some(Ev::TrRestore))
+                        slim("\u{E72C}", tr("Tampilkan halaman asli").into(), keys::text(Cmd::Translate), false, Some(Ev::TrRestore))
                     } else {
-                        item("\u{F2B7}", "Terjemahkan halaman", &keys::text(Cmd::Translate), Some(Ev::TrPage))
+                        slim("\u{F2B7}", tr("Terjemahkan halaman").into(), keys::text(Cmd::Translate), false, Some(Ev::TrPage))
                     }];
                     let is_web = t.page == Page::Web && t.url.starts_with("http");
                     if is_web {
                         if let Some(host) = store::site_of(&t.url) {
                             let always = store::on_site(&self.set.tr_sites, &t.url);
                             let never = store::on_site(&self.set.tr_never, &t.url);
-                            v.push(row("\u{E73E}", format!("Always translate {host}"), always, Some(Ev::TrSiteToggle(host.clone()))));
-                            v.push(row("\u{E711}", format!("Never translate {host}"), never, Some(Ev::TrNeverToggle(host))));
+                            v.push(sep());
+                            v.push(slim("\u{E8FB}", format!("Always translate {host}"), String::new(), always, Some(Ev::TrSiteToggle(host.clone()))));
+                            v.push(slim("\u{E711}", format!("Never translate {host}"), String::new(), never, Some(Ev::TrNeverToggle(host))));
                         }
                     }
-                    v.push(row("\u{E774}", "Auto-translate all websites".into(), self.set.tr_auto, Some(Ev::TrAuto)));
-                    v.push(row("\u{E8AC}", tr("Terjemahan cepat saat memilih teks").into(), self.set.tr_quick, Some(Ev::TrQuick)));
                     v.push(sep());
-                    v.push(row("", tr("Bahasa tujuan").into(), false, None));
+                    v.push(slim("\u{E774}", "Auto-translate all websites".into(), String::new(), self.set.tr_auto, Some(Ev::TrAuto)));
+                    v.push(slim("\u{E8AC}", tr("Terjemahan cepat saat memilih teks").into(), String::new(), self.set.tr_quick, Some(Ev::TrQuick)));
+                    v.push(sep());
                     let now = crate::translate::valid_target(&self.set.tr_lang);
+                    let cur_name = crate::translate::TARGETS.iter().find(|(c, _)| *c == now).map_or(now, |(_, n)| *n);
+                    let chevron = if lang::rtl() { "‹" } else { "›" };
+                    v.push(slim("\u{F2B7}", tr("Bahasa tujuan").into(), format!("{cur_name}  {chevron}"), false, Some(Ev::TrLangMenu)));
+                    let at = (t.page == Page::Web).then_some(Hit::Translate);
+                    self.open_menu(v, 310, 15, at);
+                }
+                Modal::TranslateLangs => {
+                    let t = &self.tabs[self.active];
                     let on_settings = t.page == Page::Settings;
+                    let mut v = Vec::with_capacity(crate::translate::TARGETS.len() + 2);
+                    if on_settings {
+                        v.push(Item { look: Look::Slim, glyph: "\u{F2B7}", text: tr("Bahasa tujuan").into(), key: String::new(), on: false, ev: None });
+                    } else {
+                        let back_g = if lang::rtl() { "\u{E76C}" } else { "\u{E76B}" };
+                        v.push(Item { look: Look::Slim, glyph: back_g, text: tr("Bahasa tujuan").into(), key: String::new(), on: false, ev: Some(Ev::TrMenu) });
+                    }
+                    v.push(sep());
+                    let now = crate::translate::valid_target(&self.set.tr_lang);
                     for (code, name) in crate::translate::TARGETS {
                         let ev = if on_settings { Ev::TrLangDefault(code.into()) } else { Ev::TrLang(code.into()) };
-                        v.push(row("", name.into(), now == code, Some(ev)));
+                        v.push(Item { look: Look::Half, glyph: "", text: name.into(), key: String::new(), on: now == code, ev: Some(ev) });
                     }
                     let at = (t.page == Page::Web).then_some(Hit::Translate);
-                    self.open_menu(v, 320, 15, at);
+                    self.open_menu(v, 360, 16, at);
                 }
                 Modal::MediaMenu => {
                     let row = |glyph, text, key: &str, ev| Item { look: Look::Row, glyph, text, key: key.into(), on: false, ev };
@@ -4252,7 +4270,7 @@ impl App {
             Some(Kind::Ask(_, _, ev, _)) if at == 1 => ev.take(),
             _ => None,
         };
-        if let (Some(p), Some(Ev::PageMore(_))) = (&mut self.pop, &ev) {
+        if let (Some(p), Some(Ev::PageMore(_) | Ev::TrMenu | Ev::TrLangMenu)) = (&mut self.pop, &ev) {
             p.tag = 0; // another menu follows: the page must not take the keyboard back in between
         }
         self.close_pop();
@@ -4386,14 +4404,30 @@ impl App {
                                     c.round(&r, s(9), op(k.hover));
                                 }
                             }
-                            let icon_fg = if on && safari { 0xffffff } else if on { self.ac() } else { k.dim };
-                            let text_fg = if on && safari { 0xffffff } else { k.text };
+                            let has_check = it.on;
+                            let head_check = it.look == Look::Half && it.glyph.is_empty();
+                            let icon_fg = if on && safari { 0xffffff } else if on || has_check { self.ac() } else { k.dim };
+                            let text_fg = if on && safari { 0xffffff } else if it.ev.is_none() { k.dim } else { k.text };
                             let key_fg = if on && safari { 0xe5e7eb } else { k.dim };
-                            c.text(it.glyph, &rect(r.left + s(8), r.top, s(24), s(32)), &self.fonts.icon, icon_fg, CENTER);
+                            let glyph = if head_check && has_check { "\u{E73E}" } else { it.glyph };
+                            let gx = if head_check { s(6) } else { s(8) };
+                            let tx = if head_check { s(32) } else { s(40) };
+                            c.text(glyph, &rect(r.left + gx, r.top, s(24), s(32)), &self.fonts.icon, icon_fg, CENTER);
                             let key = if it.look == Look::Slim { it.key.as_str() } else { "" };
-                            let kw = if key.is_empty() { s(4) } else { c.text_width(key, &self.fonts.small) + s(18) };
-                            c.text(&it.text, &RECT { left: r.left + s(40), right: r.right - kw, ..r }, &self.fonts.ui, text_fg, LEFT);
-                            c.text(key, &RECT { right: r.right - s(10), ..r }, &self.fonts.small, key_fg, RIGHT);
+                            let trail_check = has_check && !head_check;
+                            let kw = if !key.is_empty() {
+                                c.text_width(key, &self.fonts.small) + s(18)
+                            } else if trail_check {
+                                s(30)
+                            } else {
+                                s(6)
+                            };
+                            c.text(&it.text, &RECT { left: r.left + tx, right: r.right - kw, ..r }, &self.fonts.ui, text_fg, LEFT);
+                            if !key.is_empty() {
+                                c.text(key, &RECT { right: r.right - s(10), ..r }, &self.fonts.small, key_fg, RIGHT);
+                            } else if trail_check {
+                                c.text("\u{E73E}", &rect(r.right - s(28), r.top, s(20), s(32)), &self.fonts.icon, if on && safari { 0xffffff } else { self.ac() }, CENTER);
+                            }
                             continue;
                         }
                         Look::Zoom => {
