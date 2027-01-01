@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Browso Guide — Install, Tips, Shortcuts &amp; Built-In Apps</title>
-  <meta name="description" content="Complete user guide for Browso v1.4.1: installing and SHA-256 verification, Screen Recorder, Split View, Command Palette (Ctrl+K), Password Vault, Auto-Translate, Media Player, EPUB Reader, Browso Notes, and shortcuts." />
+  <meta name="description" content="Complete user guide for Browso v1.4.4: installing and SHA-256 verification, H.264 + WASAPI audio Screen Recorder, SharedBuffer Web Recorder, parallel HLS/DASH downloads, Media Player visualizer &amp; subtitle translation, Split View, Command Palette (Ctrl+K), Password Vault, Auto-Translate, EPUB Reader, Browso Notes, and shortcuts." />
   <link rel="stylesheet" href="site.css" />
   <script src="theme.js"></script>
 </head>
@@ -19,14 +19,14 @@
         <a href="privacy.html">Privacy</a>
         <a href="https://github.com/Charteredprofessionals/browso-standalone">GitHub</a>
       </nav>
-      <a class="nav-cta" href="https://github.com/Charteredprofessionals/browso-standalone/releases/download/v1.4.1/Browso-Setup.exe">Download</a>
+      <a class="nav-cta" href="https://github.com/Charteredprofessionals/browso-standalone/releases/download/v1.4.4/Browso-Setup.exe">Download</a>
     </div>
   </header>
 
   <main>
     <section class="doc-hero">
       <div class="container">
-        <div class="kicker">User Handbook &middot; v1.4.1</div>
+        <div class="kicker">User Handbook &middot; v1.4.4</div>
         <h1>Browso Guide.</h1>
         <p>Everything you need to install, verify, customize, and get the most out of Browso on Windows 10 and 11.</p>
       </div>
@@ -38,7 +38,7 @@
       <div class="doc-card">
         <p style="margin-bottom:8px"><strong>Verify SHA-256 in PowerShell before running:</strong></p>
         <code>Get-FileHash .\Browso-Setup.exe -Algorithm SHA256</code>
-        <p style="margin-top:8px;margin-bottom:0">Compare the hash with <a class="link-accent" href="https://github.com/Charteredprofessionals/browso-standalone/releases/download/v1.4.1/SHA256SUMS.txt">SHA256SUMS.txt</a> on the release page. Because Browso is not code-signed yet, Windows SmartScreen may ask you to click <strong>More info &rarr; Run anyway</strong>.</p>
+        <p style="margin-top:8px;margin-bottom:0">Compare the hash with <a class="link-accent" href="https://github.com/Charteredprofessionals/browso-standalone/releases/download/v1.4.4/SHA256SUMS.txt">SHA256SUMS.txt</a> on the release page. Because Browso is not code-signed yet, Windows SmartScreen may ask you to click <strong>More info &rarr; Run anyway</strong>.</p>
       </div>
 
       <h2>2. Quick Address Bar Prefixes</h2>
@@ -49,9 +49,9 @@
       </ul>
 
       <h2>3. Auto-Translate Websites</h2>
-      <p>Open <strong>Settings &rarr; Translation</strong> (or click the Translate icon in the address bar on any website):</p>
+      <p>Click the Translate icon in the address bar on any website to open the compact Safari-style Translate popover, or visit <strong>Settings &rarr; Translation</strong>:</p>
       <ul>
-        <li>Click <strong>Default language</strong> to save your preferred language across 22 options.</li>
+        <li>Click <strong>Target language &rsaquo;</strong> to open the sleek 2-column picker across 22 languages and save your default.</li>
         <li>Enable <strong>Auto-translate all websites</strong> to translate every foreign-language main page, subpage, and dynamically loaded section automatically. Pages whose <code>&lt;html lang&gt;</code> already matches your default language are silently skipped.</li>
         <li>Use <strong>Always translate</strong> or <strong>Never translate</strong> site lists to fine-tune specific domains (matching subdomains too).</li>
         <li>Press <code>Alt+T</code> anytime to manually translate or restore the original page.</li>
@@ -59,9 +59,9 @@
 
       <h2>4. Downloads &amp; Media Player</h2>
       <ul>
-        <li><strong>Downloads (<code>Ctrl+J</code>):</strong> Supports pause, resume, cancel, custom destination folder, ask-before-save prompt, parallel connection count (<code>1, 2, 4, 8, 16</code>), and optional auto-play of completed audio/video.</li>
-        <li><strong>Media Grabber:</strong> Automatically detects MP4, WebM, HLS (including standard AES-128 encrypted playlists), and non-DRM DASH (<code>.mpd</code>) streams. You can disable it anytime under <strong>Settings &rarr; Downloads</strong> or <strong>Media Player</strong>.</li>
-        <li><strong>Player defaults:</strong> Configure default volume (up to 150% boost), playback speed, video fit mode (<code>Fit</code>, <code>Fill</code>, <code>16:9</code>, <code>4:3</code>), loop mode, and autoplay under <strong>Settings &rarr; Media Player</strong>.</li>
+        <li><strong>Downloads (<code>Ctrl+J</code>):</strong> Supports pause, resume, cancel, <code>128 KB</code> disk buffers, restart-safe <code>.browso-dl</code> checkpoints, global bandwidth cap, custom destination folder, parallel connections (<code>1, 2, 4, 8, 16</code>), and auto-play of completed audio/video.</li>
+        <li><strong>Media Grabber &amp; Parallel HLS/DASH:</strong> Intercepts <code>&lt;video&gt;</code>, <code>fetch</code>, <code>XHR</code>, and SPA navigation for MP4, WebM, HLS (including AES-128 encrypted playlists), and non-DRM DASH (<code>.mpd</code>), downloading segments across <strong>4 parallel workers</strong>. Automatically detects <code>.vtt</code>/<code>.srt</code> subtitles and forwards them straight to the player.</li>
+        <li><strong>Media Player (<code>browso://player</code>):</strong> Live 24-bar <strong>WebAudio Canvas Visualizer</strong>, <strong>A&ndash;B Loop</strong> with seek-bar highlight, 10-band EQ &amp; Night mode Dynamics Compressor, PNG Snapshot, and one-click <strong>Subtitle Cue Translation</strong> powered by Browso's native translator (22 languages).</li>
         <li><em>Intentional exclusions:</em> YouTube downloads and DRM-protected streams (Widevine, FairPlay, PlayReady) are not supported.</li>
       </ul>
 
@@ -85,7 +85,7 @@
 
       <h2>8. Screen Recorder, Split View, Command Palette &amp; Password Vault</h2>
       <ul>
-        <li><strong>Screen Recorder (<code>browso://recorder</code>):</strong> Choose <strong>Record MP4</strong> for pure-Rust H.264 Media Foundation capture (30/60 FPS, Standard/High/Ultra, multi-monitor, cursor toggle) or <strong>Web Recorder</strong> (<code>recorder.browso.local</code>) for tab/window/screen capture with system audio + mic mixing. Saved recordings open immediately in <code>browso://player</code>.</li>
+        <li><strong>Screen Recorder (<code>browso://recorder</code>):</strong> Choose <strong>Record MP4</strong> for pure-Rust H.264 + <strong>WASAPI Loopback AAC audio</strong> capture (30/60 FPS, Standard/High/Ultra, multi-monitor, <strong>Audio: On/Off</strong>, native Windows audio output device picker, cursor toggle, and <code>ftyp/moov</code> validation on save/quit) or <strong>Web Recorder</strong> (<code>recorder.browso.local</code>) for zero-base64 <code>4 MB</code> WebView2 <code>SharedBuffer</code> tab/window/mic streaming into Browso Downloads.</li>
         <li><strong>Chrome-Style Split View:</strong> Toggle from the <code>&vellip;</code> menu, tab right-click menu, or <code>Ctrl+K</code>. Features a <code>30px</code> per-pane header with active focus bar, <code>&#8644;</code> Swap sides, <code>&times;</code> Close split, and a draggable divider.</li>
         <li><strong>Command Palette (<code>Ctrl+K</code>):</strong> Fuzzy-search open tabs, actions, Settings sections, EPUBs, Notes, bookmarks, history, plus <code>dl:</code>, <code>dns:</code>, and <code>&gt;</code> command mode.</li>
         <li><strong>Password Vault (<code>browso://passwords</code>):</strong> Local Windows DPAPI-encrypted vault with live search, masked/revealed passwords, one-click copy, CSV import, and a native masked <strong>Add Login</strong> dialog.</li>
@@ -121,7 +121,7 @@
       <div class="foot-links">
         <a href="index.html">Home</a>
         <a href="privacy.html">Privacy</a>
-        <a href="https://github.com/Charteredprofessionals/browso-standalone/releases/tag/v1.4.1">Releases</a>
+        <a href="https://github.com/Charteredprofessionals/browso-standalone/releases/tag/v1.4.4">Releases</a>
         <a href="https://github.com/Charteredprofessionals/browso-standalone/issues">Report a problem</a>
       </div>
     </div>

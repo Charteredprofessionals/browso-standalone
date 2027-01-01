@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Browso — One lightweight Windows browser, everything built in</title>
-  <meta name="description" content="An 8.1 MB native Windows browser written in Rust — with an IDM-style downloader, HLS/DASH media player, dual-engine Screen Recorder, pure-Rust EPUB reader, Password Vault, offline Notes, Chrome-style Split View, Ctrl+K Command Palette, and whole-site Auto-Translate." />
+  <meta name="description" content="An 8.2 MB native Windows browser written in Rust — with WASAPI Loopback audio Screen Recorder, parallel HLS/DASH downloader, 128 KB IDM engine, Media Player with live visualizer &amp; subtitle translation, pure-Rust EPUB reader, DPAPI Password Vault, offline Notes, Chrome-style Split View, Ctrl+K Command Palette, and Safari-style Auto-Translate." />
   <link rel="stylesheet" href="site.css" />
   <script src="theme.js"></script>
 </head>
@@ -19,7 +19,7 @@
         <a href="guide.html">Guide</a>
         <a href="https://github.com/Charteredprofessionals/browso-standalone">GitHub</a>
       </nav>
-      <a class="nav-cta" href="https://github.com/Charteredprofessionals/browso-standalone/releases/download/v1.4.1/Browso-Setup.exe">Download</a>
+      <a class="nav-cta" href="https://github.com/Charteredprofessionals/browso-standalone/releases/download/v1.4.4/Browso-Setup.exe">Download</a>
     </div>
   </header>
 
@@ -27,41 +27,43 @@
     <!-- Hero -->
     <section class="hero">
       <div class="container">
-        <div class="eyebrow">Browso <span>v1.4.1</span> &middot; Free &amp; Open Source</div>
+        <div class="eyebrow">Browso <span>v1.4.4</span> &middot; Free &amp; Open Source</div>
         <h1>One lightweight browser.<br/>Everything built in.</h1>
-        <p class="hero-sub">An 8.1 MB native Windows browser written in Rust — with a dual-engine Screen Recorder, IDM-style downloader, HLS/DASH media player, pure-Rust EPUB reader, DPAPI Password Vault, offline Notes, Split View, Command Palette, and whole-site Auto-Translate.</p>
+        <p class="hero-sub">An 8.2 MB native Windows browser written in Rust — with H.264 + WASAPI audio Screen Recorder, SharedBuffer Web Recorder, 4-worker parallel HLS/DASH &amp; IDM downloader, visualizer Media Player with subtitle translation, pure-Rust EPUB reader, DPAPI Password Vault, offline Notes, Split View, Command Palette, and Safari-style Auto-Translate.</p>
         <div class="cta-row">
-          <a class="btn-primary" href="https://github.com/Charteredprofessionals/browso-standalone/releases/download/v1.4.1/Browso-Setup.exe">Download for Windows (9.8 MB)</a>
+          <a class="btn-primary" href="https://github.com/Charteredprofessionals/browso-standalone/releases/download/v1.4.4/Browso-Setup.exe">Download for Windows (9.8 MB)</a>
           <a class="btn-secondary" href="#download">All downloads</a>
           <a class="link-accent" href="guide.html">Read the guide &rsaquo;</a>
         </div>
         <div class="hero-meta">Windows 10 &amp; 11 (x64) &middot; No admin rights needed &middot; MIT License</div>
 
-        <div class="showcase-tabs reveal" role="tablist" aria-label="Actual Browso v1.4.1 screenshots">
+        <div class="showcase-tabs reveal" role="tablist" aria-label="Actual Browso v1.4.4 screenshots">
           <button class="shell-tab active" data-shot="home" data-cap="New Tab (browso://home) &mdash; Aurora Glass default wallpaper, Safari glass chrome, Favorites &amp; Privacy Report">New Tab</button>
-          <button class="shell-tab" data-shot="recorder" data-cap="Screen Recorder (browso://recorder) &mdash; Native H.264 MP4 (Media Foundation) + Web getDisplayMedia recorder">Screen Recorder</button>
+          <button class="shell-tab" data-shot="recorder" data-cap="Screen Recorder (browso://recorder) &mdash; Native H.264 + WASAPI Loopback AAC MP4, audio device picker &amp; SharedBuffer Web Recorder">Screen Recorder</button>
           <button class="shell-tab" data-shot="split" data-cap="Chrome-Style Split View &mdash; Active focus bar, stationary panes, Swap &amp; Close controls">Split View</button>
           <button class="shell-tab" data-shot="palette" data-cap="Command Palette (Ctrl+K) &mdash; Instant fuzzy launcher for tabs, actions, dl:, dns:, EPUBs &amp; Notes">Ctrl+K Palette</button>
           <button class="shell-tab" data-shot="passwords" data-cap="Password Vault (browso://passwords) &mdash; Local Windows DPAPI-encrypted logins with Add Login &amp; CSV import">Passwords</button>
-          <button class="shell-tab" data-shot="downloads" data-cap="Downloads (browso://downloads) &mdash; Restart-safe IDM multi-segment manager with global speed limit">Downloads</button>
-          <button class="shell-tab" data-shot="player" data-cap="Media Player (browso://player) &mdash; Transparent auto-hiding controls for MP4, HLS (AES-128), DASH &amp; subtitles">Media Player</button>
+          <button class="shell-tab" data-shot="downloads" data-cap="Downloads (browso://downloads) &mdash; 128 KB restart-safe IDM multi-segment manager with global speed limit">Downloads</button>
+          <button class="shell-tab" data-shot="player" data-cap="Media Player (browso://player) &mdash; Live audio visualizer, A&ndash;B Loop, subtitle translation, compressor &amp; PNG snapshot">Media Player</button>
           <button class="shell-tab" data-shot="epub" data-cap="EPUB Reader (browso://epub) &mdash; Pure-Rust bookshelf with saved reading progress &amp; Note clipping">EPUB Reader</button>
           <button class="shell-tab" data-shot="notes" data-cap="Notes (browso://notes) &mdash; Local-first workspace with web/EPUB clipping &amp; .html import/export">Notes</button>
           <button class="shell-tab" data-shot="settings" data-cap="Settings (browso://settings) &mdash; Safari style with Aurora Glass, Alpine Dawn &amp; Obsidian Ember wallpapers">Settings</button>
+          <button class="shell-tab" data-shot="account" data-cap="Local-First Profile &mdash; No account required, no third-party OAuth prompt, all data stays on your PC">Local Profile</button>
         </div>
 
         <div class="stage-frame reveal">
           <div class="shot-stage">
-            <img class="shot-img active" id="shot-home" src="screenshots/home.png" alt="Browso v1.4.1 New Tab with Aurora Glass wallpaper" width="1440" height="900" />
-            <img class="shot-img" id="shot-recorder" src="screenshots/recorder.png" alt="Browso v1.4.1 Screen Recorder" loading="lazy" width="1440" height="900" />
-            <img class="shot-img" id="shot-split" src="screenshots/split.png" alt="Browso v1.4.1 Chrome-style Split View" loading="lazy" width="1440" height="900" />
-            <img class="shot-img" id="shot-palette" src="screenshots/palette.png" alt="Browso v1.4.1 Ctrl+K Command Palette" loading="lazy" width="1440" height="900" />
-            <img class="shot-img" id="shot-passwords" src="screenshots/passwords.png" alt="Browso v1.4.1 DPAPI Password Vault" loading="lazy" width="1440" height="900" />
-            <img class="shot-img" id="shot-downloads" src="screenshots/downloads.png" alt="Browso v1.4.1 Downloads page" loading="lazy" width="1440" height="860" />
-            <img class="shot-img" id="shot-player" src="screenshots/player.png" alt="Browso v1.4.1 Media Player shelf" loading="lazy" width="1440" height="860" />
-            <img class="shot-img" id="shot-epub" src="screenshots/epub.png" alt="Browso v1.4.1 EPUB Reader shelf" loading="lazy" width="1440" height="860" />
-            <img class="shot-img" id="shot-notes" src="screenshots/notes.png" alt="Browso v1.4.1 Notes shelf" loading="lazy" width="1440" height="860" />
-            <img class="shot-img" id="shot-settings" src="screenshots/settings.png" alt="Browso v1.4.1 Safari-style Settings with curated wallpapers" loading="lazy" width="1440" height="900" />
+            <img class="shot-img active" id="shot-home" src="screenshots/home.png" alt="Browso v1.4.4 New Tab with Aurora Glass wallpaper" width="1440" height="900" />
+            <img class="shot-img" id="shot-recorder" src="screenshots/recorder.png" alt="Browso v1.4.4 Screen Recorder with H.264 + WASAPI AAC audio and device picker" loading="lazy" width="1280" height="820" />
+            <img class="shot-img" id="shot-split" src="screenshots/split.png" alt="Browso v1.4.4 Chrome-style Split View" loading="lazy" width="1440" height="900" />
+            <img class="shot-img" id="shot-palette" src="screenshots/palette.png" alt="Browso v1.4.4 Ctrl+K Command Palette" loading="lazy" width="1440" height="900" />
+            <img class="shot-img" id="shot-passwords" src="screenshots/passwords.png" alt="Browso v1.4.4 DPAPI Password Vault" loading="lazy" width="1440" height="900" />
+            <img class="shot-img" id="shot-downloads" src="screenshots/downloads.png" alt="Browso v1.4.4 Downloads page" loading="lazy" width="1440" height="860" />
+            <img class="shot-img" id="shot-player" src="screenshots/player.png" alt="Browso v1.4.4 Media Player shelf" loading="lazy" width="1440" height="860" />
+            <img class="shot-img" id="shot-epub" src="screenshots/epub.png" alt="Browso v1.4.4 EPUB Reader shelf" loading="lazy" width="1440" height="860" />
+            <img class="shot-img" id="shot-notes" src="screenshots/notes.png" alt="Browso v1.4.4 Notes shelf" loading="lazy" width="1440" height="860" />
+            <img class="shot-img" id="shot-settings" src="screenshots/settings.png" alt="Browso v1.4.4 Safari-style Settings with curated wallpapers" loading="lazy" width="1440" height="900" />
+            <img class="shot-img" id="shot-account" src="screenshots/account.png" alt="Browso v1.4.4 Local-first profile settings with zero third-party OAuth" loading="lazy" width="1280" height="820" />
           </div>
         </div>
         <div class="shot-caption" id="shot-caption">New Tab (browso://home) &mdash; Aurora Glass default wallpaper, Safari glass chrome, Favorites &amp; Privacy Report</div>
@@ -216,27 +218,27 @@
     <section class="section section-alt">
       <div class="container">
         <div class="reveal">
-          <div class="kicker">Everything Else Inside 8.1 MB</div>
+          <div class="kicker">Everything Else Inside 8.2 MB</div>
           <h2 class="section-title">Small download. Nothing essential left out.</h2>
           <p class="section-lead">Settings, bookmarks, and history save quietly in the background — every click stays fast and responsive.</p>
         </div>
 
         <div class="feat-grid reveal">
-          <div class="feat-tile"><h4>Dual-engine Screen Recorder</h4><p>Record native H.264 <code>.mp4</code> via Media Foundation or Tab/Window/Mic <code>.webm</code> via <code>getDisplayMedia</code> straight into Downloads.</p></div>
+          <div class="feat-tile"><h4>H.264 + WASAPI Audio Recorder</h4><p>Native <code>.mp4</code> capture with real-time system/web audio (AAC 192 kbps), output device picker, and <code>ftyp/moov</code> safety.</p></div>
+          <div class="feat-tile"><h4>SharedBuffer Web Recorder</h4><p>Streams Tab/Window/Mic <code>.webm</code> over a zero-base64 <code>4 MB</code> WebView2 SharedBuffer with <code>128 KB</code> disk flushes.</p></div>
+          <div class="feat-tile"><h4>4-Worker HLS &amp; DASH Fetcher</h4><p>Downloads HLS (incl. AES-128) and non-DRM DASH segments in parallel to disk slots with <code>128 KB</code> I/O buffers.</p></div>
+          <div class="feat-tile"><h4>Fetch/XHR/SPA &amp; Subtitle Hook</h4><p>Detects JS-loaded <code>.m3u8</code>/<code>.mpd</code> manifests and <code>.vtt</code>/<code>.srt</code> subtitles, auto-forwarding captions to the player.</p></div>
+          <div class="feat-tile"><h4>Visualizer, A&ndash;B Loop &amp; Sub Translate</h4><p>Live 24-bar WebAudio visualizer, A&ndash;B loop bar, compressor, PNG snapshot, and 1-click 22-language subtitle translation.</p></div>
+          <div class="feat-tile"><h4>Safari Translate Popover</h4><p>Compact 5-row menu with a sleek 2-column 22-language picker &mdash; no giant scrolling wall.</p></div>
+          <div class="feat-tile"><h4>Local-First Profiles</h4><p>Zero third-party OAuth prompts or forced sign-ins; separate bookmarks, history &amp; settings per profile.</p></div>
           <div class="feat-tile"><h4>Command Palette (Ctrl+K)</h4><p>Spotlight-style fuzzy launcher for open tabs, actions, Settings, EPUBs, Notes, <code>dl:</code>, and <code>dns:</code> commands.</p></div>
           <div class="feat-tile"><h4>Chrome-style Split View</h4><p>Side-by-side dual panes with draggable divider, active blue indicator bar, Swap sides, and stationary focus switching.</p></div>
           <div class="feat-tile"><h4>DPAPI Password Vault</h4><p>Local encrypted <code>browso://passwords</code> vault with masked/revealed passwords, CSV import, and native Add Login dialog.</p></div>
           <div class="feat-tile"><h4>Highlight &rarr; Save to Notes</h4><p>Clip web selections or EPUB excerpts straight into Browso Notes as XSS-safe cited callouts.</p></div>
-          <div class="feat-tile"><h4>Restart-safe IDM &amp; speed cap</h4><p>Atomic <code>.browso-dl</code> checkpoints resume paused after restarts, plus a global bandwidth cap in Settings.</p></div>
+          <div class="feat-tile"><h4>Restart-safe IDM &amp; speed cap</h4><p>Atomic <code>.browso-dl</code> checkpoints with <code>128 KB</code> buffers resume paused after restarts, plus a global speed limit.</p></div>
           <div class="feat-tile"><h4>Ephemeral tabs</h4><p>A private tab on a timer (5–60 min). Press <code>Ctrl+Shift+E</code>; it closes itself and wipes its history and cookies.</p></div>
-          <div class="feat-tile"><h4>Live memory meter &amp; Douse</h4><p>See total RAM right in the toolbar. One click puts every other tab to sleep without closing it.</p></div>
           <div class="feat-tile"><h4>Ad &amp; tracker blocking</h4><p>Built from EasyList and EasyPrivacy. Blocks ads, trackers, and unwanted pop-ups automatically.</p></div>
           <div class="feat-tile"><h4>Encrypted DNS (DoH)</h4><p>Pick Cloudflare, Google, Quad9, AdGuard, OpenDNS, CleanBrowsing, or your own server with <code>dns:</code>.</p></div>
-          <div class="feat-tile"><h4>Auto-hiding Media Player</h4><p>Transparent frosted overlay bars auto-hide during video playback for MP4, WebM, AES-128 HLS, and non-DRM DASH.</p></div>
-          <div class="feat-tile"><h4>Chrome extensions</h4><p>Install extensions from the Chrome Web Store, a <code>.crx</code> file, or an unpacked local folder.</p></div>
-          <div class="feat-tile"><h4>Curated wallpapers</h4><p>Includes <strong>Aurora Glass</strong> (default), <strong>Alpine Dawn</strong>, and <strong>Obsidian Ember</strong> plus Living Crater and custom images.</p></div>
-          <div class="feat-tile"><h4>Safari / macOS Sequoia menus</h4><p>Rounded popover chrome, accent hover pills, compact 2-column built-in apps, and a capsule Zoom stepper.</p></div>
-          <div class="feat-tile"><h4>No hidden startup bloat</h4><p>Built-in Player, EPUB, Notes, Passwords, and Recorder hubs sit at roughly 1 MB until actually needed.</p></div>
         </div>
       </div>
     </section>
@@ -261,7 +263,7 @@
           </details>
           <details>
             <summary>Why does Windows SmartScreen show a warning?</summary>
-            <p>Browso is an independent open-source app and is not code-signed yet. Always verify your download against <a class="link-accent" href="https://github.com/Charteredprofessionals/browso-standalone/releases/download/v1.4.1/SHA256SUMS.txt">SHA256SUMS.txt</a> on the release page before clicking <strong>More info &rarr; Run anyway</strong>.</p>
+            <p>Browso is an independent open-source app and is not code-signed yet. Always verify your download against <a class="link-accent" href="https://github.com/Charteredprofessionals/browso-standalone/releases/download/v1.4.4/SHA256SUMS.txt">SHA256SUMS.txt</a> on the release page before clicking <strong>More info &rarr; Run anyway</strong>.</p>
           </details>
           <details>
             <summary>Why can’t Browso download YouTube or DRM-protected videos?</summary>
@@ -283,7 +285,7 @@
     <section class="section section-alt" id="download">
       <div class="container">
         <div class="reveal">
-          <div class="kicker">Release v1.4.1</div>
+          <div class="kicker">Release v1.4.4</div>
           <h2 class="section-title">Download Browso.</h2>
           <p class="section-lead">No administrator rights needed. Every build is tested and SHA-256 verified automatically by GitHub Actions.</p>
         </div>
@@ -295,15 +297,15 @@
               <h3>Browso-Setup.exe</h3>
               <p>Single-file per-user installer. Registers cleanly under Windows Installed apps with no admin prompt.</p>
             </div>
-            <a class="btn-primary" href="https://github.com/Charteredprofessionals/browso-standalone/releases/download/v1.4.1/Browso-Setup.exe">Download Installer</a>
+            <a class="btn-primary" href="https://github.com/Charteredprofessionals/browso-standalone/releases/download/v1.4.4/Browso-Setup.exe">Download Installer</a>
           </div>
           <div class="dl-card">
             <div>
-              <div class="dl-size">8.1 MB &middot; Self-Contained</div>
+              <div class="dl-size">8.2 MB &middot; Self-Contained</div>
               <h3>Browso.exe</h3>
               <p>One standalone executable with all assets (wallpapers, recorder, blocker, player, Notes, icons, translations) compiled inside.</p>
             </div>
-            <a class="btn-secondary" href="https://github.com/Charteredprofessionals/browso-standalone/releases/download/v1.4.1/Browso.exe">Download Executable</a>
+            <a class="btn-secondary" href="https://github.com/Charteredprofessionals/browso-standalone/releases/download/v1.4.4/Browso.exe">Download Executable</a>
           </div>
           <div class="dl-card">
             <div>
@@ -311,11 +313,11 @@
               <h3>Browso-Portable.zip</h3>
               <p>Unzip anywhere. Your profile stays in the <code>data/</code> folder right next to the app.</p>
             </div>
-            <a class="btn-secondary" href="https://github.com/Charteredprofessionals/browso-standalone/releases/download/v1.4.1/Browso-Portable.zip">Download Portable ZIP</a>
+            <a class="btn-secondary" href="https://github.com/Charteredprofessionals/browso-standalone/releases/download/v1.4.4/Browso-Portable.zip">Download Portable ZIP</a>
           </div>
         </div>
         <p style="margin-top:20px;font-size:13px;color:var(--muted)">
-          Verify checksums with <a class="link-accent" href="https://github.com/Charteredprofessionals/browso-standalone/releases/download/v1.4.1/SHA256SUMS.txt">SHA256SUMS.txt</a> &middot;
+          Verify checksums with <a class="link-accent" href="https://github.com/Charteredprofessionals/browso-standalone/releases/download/v1.4.4/SHA256SUMS.txt">SHA256SUMS.txt</a> &middot;
           Need help? Read the <a class="link-accent" href="guide.html">User Guide</a> or <a class="link-accent" href="privacy.html">Privacy Policy</a>.
         </p>
       </div>
@@ -328,7 +330,7 @@
       <div class="foot-links">
         <a href="guide.html">Guide</a>
         <a href="privacy.html">Privacy</a>
-        <a href="https://github.com/Charteredprofessionals/browso-standalone/releases/tag/v1.4.1">Releases</a>
+        <a href="https://github.com/Charteredprofessionals/browso-standalone/releases/tag/v1.4.4">Releases</a>
         <a href="https://github.com/Charteredprofessionals/browso-standalone">Source code</a>
         <a href="https://github.com/Charteredprofessionals/browso-standalone/issues">Report a problem</a>
       </div>
