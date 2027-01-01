@@ -26,6 +26,8 @@
   const emptyCard = $("emptyCard");
   const savedCard = $("savedCard");
   const savedInfo = $("savedInfo");
+  const noticeEl = $("notice");
+  const audioWarn = $("audioWarn");
   const statusBadge = $("statusBadge");
   const recDot = $("recDot");
   const timerEl = $("timer");
@@ -45,13 +47,71 @@
   let elapsedSec = 0;
   let timerId = null;
   let totalBytes = 0;
+  let chunkErrors = 0;
   let sendChain = Promise.resolve();
   let lastSavedPath = "";
+  let sharedView = null;
+  let sbSeq = 0;
+  const sbAcks = new Map();
+
+  if (window.chrome && window.chrome.webview) {
+    window.chrome.webview.addEventListener("sharedbufferreceived", (ev) => {
+      try {
+        if (ev.additionalData && ev.additionalData.__browso_rec_sb) {
+          sharedView = new Uint8Array(ev.getBuffer());
+        }
+      } catch (_) {}
+    });
+    window.chrome.webview.postMessage({ __browso_rec: "init_sb" });
+  }
+
+  window.__browsoRecAck = function (seq) {
+    const fn = sbAcks.get(seq);
+    if (fn) {
+      sbAcks.delete(seq);
+      fn();
+    }
+  };
+
+  async function sendChunkFast(idCopy, chunk) {
+    if (sharedView && sharedView.byteLength > 0) {
+      const raw = new Uint8Array(await chunk.arrayBuffer());
+      const cap = sharedView.byteLength;
+      for (let off = 0; off < raw.byteLength; off += cap) {
+        const end = Math.min(off + cap, raw.byteLength);
+        const len = end - off;
+        sharedView.set(raw.subarray(off, end), 0);
+        const seq = ++sbSeq;
+        await new Promise((resolve, reject) => {
+          const t = setTimeout(() => {
+            if (sbAcks.delete(seq)) reject(new Error("SharedBuffer ack timeout"));
+          }, 15000);
+          sbAcks.set(seq, () => { clearTimeout(t); resolve(); });
+          postHost({ __browso_rec: "chunk_sb", id: idCopy, len, seq });
+        });
+      }
+      return;
+    }
+    const b64 = await blobToBase64(chunk);
+    postHost({ __browso_rec: "chunk", id: idCopy, data: b64 });
+  }
 
   function postHost(payload) {
     if (window.chrome && window.chrome.webview) {
       window.chrome.webview.postMessage(payload);
     }
+  }
+
+  function showNotice(text, isError) {
+    if (!text) {
+      noticeEl.hidden = true;
+      noticeEl.textContent = "";
+      noticeEl.classList.remove("error");
+      return;
+    }
+    noticeEl.textContent = text;
+    noticeEl.classList.toggle("error", !!isError);
+    noticeEl.hidden = false;
   }
 
   function formatTime(s) {
@@ -67,13 +127,10 @@
     return `${Math.max(1, Math.round(b / 1024))} KB`;
   }
 
-  function pickMime() {
-    const prefs = [
-      "video/webm;codecs=vp9,opus",
-      "video/webm;codecs=vp8,opus",
-      "video/webm;codecs=vp9",
-      "video/webm",
-    ];
+  function pickMime(hasAudio) {
+    const prefs = hasAudio
+      ? ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"]
+      : ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"];
     for (const m of prefs) {
       if (window.MediaRecorder && MediaRecorder.isTypeSupported(m)) return m;
     }
@@ -88,7 +145,7 @@
         const idx = res.indexOf(",");
         resolve(idx >= 0 ? res.slice(idx + 1) : res);
       };
-      fr.onerror = reject;
+      fr.onerror = () => reject(fr.error || new Error("FileReader failed"));
       fr.readAsDataURL(blob);
     });
   }
@@ -104,6 +161,7 @@
       audioCtx = null;
     }
     preview.srcObject = null;
+    audioWarn.hidden = true;
   }
 
   function setUiRecording(on, paused) {
@@ -118,38 +176,64 @@
     statusBadge.classList.toggle("live", on && !paused);
   }
 
+  function createRecorder(stream, hasAudio) {
+    const mime = pickMime(hasAudio);
+    if (mime) {
+      try {
+        return new MediaRecorder(stream, {
+          mimeType: mime,
+          videoBitsPerSecond: 6_000_000,
+          audioBitsPerSecond: hasAudio ? 128_000 : undefined,
+        });
+      } catch (_) {}
+    }
+    return new MediaRecorder(stream);
+  }
+
   async function startCapture() {
     try {
+      showNotice("", false);
+      audioWarn.hidden = true;
       savedCard.hidden = true;
       emptyCard.hidden = true;
+
       const wantAudio = !!optSysAudio.checked;
       displayStream = await navigator.mediaDevices.getDisplayMedia({
         video: { frameRate: { ideal: 30, max: 60 } },
-        audio: wantAudio,
+        audio: wantAudio ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false } : false,
       });
 
-      let finalStream = displayStream;
       const tracks = [...displayStream.getVideoTracks()];
       const audioSources = [];
-      if (wantAudio && displayStream.getAudioTracks().length > 0) {
-        audioSources.push(new MediaStream(displayStream.getAudioTracks()));
+      const sysTracks = displayStream.getAudioTracks();
+      if (wantAudio && sysTracks.length > 0) {
+        audioSources.push(new MediaStream(sysTracks));
       }
       if (optMic.checked) {
         try {
           micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
           audioSources.push(micStream);
-        } catch (_) {}
+        } catch (micErr) {
+          showNotice(`Microphone unavailable (${micErr && micErr.message ? micErr.message : "denied"}). Continuing without mic.`, false);
+        }
       }
 
       if (audioSources.length === 1) {
         audioSources[0].getAudioTracks().forEach((t) => tracks.push(t));
-        finalStream = new MediaStream(tracks);
       } else if (audioSources.length > 1) {
         audioCtx = new AudioContext();
+        if (audioCtx.state === "suspended") {
+          await audioCtx.resume();
+        }
         const dest = audioCtx.createMediaStreamDestination();
         audioSources.forEach((s) => audioCtx.createMediaStreamSource(s).connect(dest));
         dest.stream.getAudioTracks().forEach((t) => tracks.push(t));
-        finalStream = new MediaStream(tracks);
+      }
+
+      const finalStream = new MediaStream(tracks);
+      const hasAudio = finalStream.getAudioTracks().length > 0;
+      if (wantAudio && sysTracks.length === 0) {
+        audioWarn.hidden = false;
       }
 
       preview.srcObject = displayStream;
@@ -157,9 +241,9 @@
         if (recorder && recorder.state !== "inactive") stopCapture();
       });
 
-      const mime = pickMime();
       sessionId = `web-${Date.now()}`;
       totalBytes = 0;
+      chunkErrors = 0;
       elapsedSec = 0;
       sendChain = Promise.resolve();
       timerEl.textContent = "00:00";
@@ -167,9 +251,7 @@
 
       postHost({ __browso_rec: "start", id: sessionId, ext: "webm" });
 
-      recorder = mime
-        ? new MediaRecorder(finalStream, { mimeType: mime, videoBitsPerSecond: 6_000_000 })
-        : new MediaRecorder(finalStream);
+      recorder = createRecorder(finalStream, hasAudio);
 
       recorder.ondataavailable = (ev) => {
         if (!ev.data || ev.data.size === 0) return;
@@ -177,22 +259,36 @@
         totalBytes += chunk.size;
         sizeLabel.textContent = formatBytes(totalBytes);
         const idCopy = sessionId;
-        sendChain = sendChain.then(async () => {
-          const b64 = await blobToBase64(chunk);
-          postHost({ __browso_rec: "chunk", id: idCopy, data: b64 });
-        }).catch(() => {});
+        sendChain = sendChain
+          .then(() => sendChunkFast(idCopy, chunk))
+          .catch(() => {
+            chunkErrors += 1;
+          });
+      };
+
+      recorder.onerror = (ev) => {
+        const msg = (ev && ev.error && ev.error.message) || "MediaRecorder error";
+        showNotice(`Recording error: ${msg}`, true);
+        stopCapture();
       };
 
       recorder.onstop = () => {
         const idCopy = sessionId;
         const durMs = elapsedSec * 1000;
         const bytes = totalBytes;
+        const hadErrors = chunkErrors > 0;
         clearInterval(timerId);
         timerId = null;
         stopTracks();
         statusBadge.textContent = "Saving…";
         sendChain.then(() => {
-          postHost({ __browso_rec: "finish", id: idCopy, duration_ms: durMs, bytes });
+          postHost({
+            __browso_rec: "finish",
+            id: idCopy,
+            duration_ms: durMs,
+            bytes,
+            had_errors: hadErrors,
+          });
         });
       };
 
@@ -208,13 +304,19 @@
       stopTracks();
       emptyCard.hidden = false;
       setUiRecording(false, false);
-      statusBadge.textContent = "Canceled";
+      const isCancel = err && (err.name === "NotAllowedError" || err.name === "AbortError");
+      statusBadge.textContent = isCancel ? "Canceled" : "Error";
+      if (!isCancel) {
+        showNotice(`Failed to start recording: ${err && err.message ? err.message : String(err)}`, true);
+      }
     }
   }
 
   function stopCapture() {
     if (recorder && recorder.state !== "inactive") {
-      recorder.stop();
+      try {
+        recorder.stop();
+      } catch (_) {}
     }
     setUiRecording(false, false);
   }
@@ -226,6 +328,15 @@
     savedCard.hidden = false;
     statusBadge.textContent = "Saved";
     statusBadge.classList.remove("live");
+    showNotice("", false);
+  };
+
+  window.__browsoRecError = function (msg) {
+    emptyCard.hidden = false;
+    savedCard.hidden = true;
+    statusBadge.textContent = "Save failed";
+    statusBadge.classList.remove("live");
+    showNotice(`Could not save recording: ${msg || "unknown error"}. Try Record MP4 (Native) for reliable web + system audio capture.`, true);
   };
 
   btnStart.addEventListener("click", startCapture);
@@ -248,6 +359,7 @@
     savedCard.hidden = true;
     emptyCard.hidden = false;
     statusBadge.textContent = "Ready";
+    showNotice("", false);
   });
   $("btnBackHub").addEventListener("click", () => postHost({ __browso_rec: "hub" }));
   $("btnDownloads").addEventListener("click", () => postHost({ __browso_rec: "downloads" }));

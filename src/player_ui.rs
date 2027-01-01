@@ -142,7 +142,8 @@ impl App {
             _ => "off",
         };
         let auto = if self.set.player_autoplay { 1 } else { 0 };
-        format!("theme={theme}&accent={ac}&accentHover={ach}&volume={vol}&speed={spd}&fit={fit}&loop={lp}&autoplay={auto}")
+        let tr_lang = encode_segment(crate::translate::valid_target(&self.set.tr_lang));
+        format!("theme={theme}&accent={ac}&accentHover={ach}&volume={vol}&speed={spd}&fit={fit}&loop={lp}&autoplay={auto}&trLang={tr_lang}")
     }
 
     pub(super) fn remember_media(&mut self, item: MediaItem) {
@@ -213,8 +214,14 @@ impl App {
         let enc_src = encode_segment(&m.url);
         let enc_name = encode_segment(&title);
         let enc_kind = encode_segment(&kind);
+        let sub_q = self
+            .cur()
+            .subs
+            .first()
+            .map(|u| format!("&sub={}", encode_segment(u)))
+            .unwrap_or_default();
         let pl_url = format!(
-            "https://player.browso.local/player.html?{base}&src={enc_src}&name={enc_name}&kind={enc_kind}"
+            "https://player.browso.local/player.html?{base}&src={enc_src}&name={enc_name}&kind={enc_kind}{sub_q}"
         );
         let burn = self.cur().burn;
         self.open_with(&pl_url, burn);

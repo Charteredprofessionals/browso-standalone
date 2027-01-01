@@ -150,6 +150,17 @@
   let audioCtx = null;
   let gainNode = null;
   let compNode = null;
+  let analyserNode = null;
+  let vizRaf = 0;
+  let abA = null;
+  let abB = null;
+  let subTrPending = new Map();
+  let subTrRid = 1000;
+  const audioViz = document.getElementById("audioViz");
+  const seekAb = document.getElementById("seekAb");
+  const btnAb = document.getElementById("btnAb");
+  const subTrLang = document.getElementById("subTrLang");
+  const btnSubTranslate = document.getElementById("btnSubTranslate");
   let filters = [];
   let eqSliders = [];
 
@@ -222,6 +233,9 @@
       compNode = audioCtx.createDynamicsCompressor();
       compNode.threshold.value = compToggle.checked ? -24 : 0;
       compNode.ratio.value = compToggle.checked ? 12 : 1;
+      analyserNode = audioCtx.createAnalyser();
+      analyserNode.fftSize = 64;
+      analyserNode.smoothingTimeConstant = 0.78;
 
       filters = EQ_FREQS.map((freq, idx) => {
         const f = audioCtx.createBiquadFilter();
@@ -236,9 +250,62 @@
       for (const f of filters) { node.connect(f); node = f; }
       node.connect(compNode);
       compNode.connect(gainNode);
-      gainNode.connect(audioCtx.destination);
+      gainNode.connect(analyserNode);
+      analyserNode.connect(audioCtx.destination);
+      startVisualizer();
     } catch (_) {
       audioCtx = null;
+    }
+  }
+
+  function startVisualizer() {
+    if (!audioViz || !analyserNode || vizRaf) return;
+    const ctx2d = audioViz.getContext("2d");
+    const bins = new Uint8Array(analyserNode.frequencyBinCount);
+    const draw = () => {
+      if (!analyserNode) { vizRaf = 0; return; }
+      vizRaf = requestAnimationFrame(draw);
+      if (audioCard.hidden) return;
+      const w = audioViz.width, h = audioViz.height;
+      ctx2d.clearRect(0, 0, w, h);
+      analyserNode.getByteFrequencyData(bins);
+      const count = 24;
+      const step = Math.max(1, Math.floor(bins.length / count));
+      const gap = 3;
+      const bw = Math.max(3, Math.floor((w - gap * (count - 1)) / count));
+      const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#2468ff";
+      ctx2d.fillStyle = accent;
+      for (let i = 0; i < count; i++) {
+        const val = (bins[i * step] || 0) / 255;
+        const bh = Math.max(3, Math.round(val * (h - 6)));
+        const x = i * (bw + gap);
+        ctx2d.globalAlpha = 0.35 + val * 0.65;
+        ctx2d.fillRect(x, h - bh - 2, bw, bh);
+      }
+      ctx2d.globalAlpha = 1;
+    };
+    vizRaf = requestAnimationFrame(draw);
+  }
+
+  function updateAbBar() {
+    const dur = video.duration || 0;
+    if (abA === null || dur <= 0) {
+      seekAb.hidden = true;
+      btnAb.textContent = "A–B";
+      btnAb.classList.remove("btn-accent");
+      return;
+    }
+    btnAb.classList.add("btn-accent");
+    if (abB === null) {
+      btnAb.textContent = "A–?";
+      seekAb.hidden = false;
+      seekAb.style.left = `${(abA / dur) * 100}%`;
+      seekAb.style.width = "1px";
+    } else {
+      btnAb.textContent = "A–B ×";
+      seekAb.hidden = false;
+      seekAb.style.left = `${(abA / dur) * 100}%`;
+      seekAb.style.width = `${Math.max(0.5, ((abB - abA) / dur) * 100)}%`;
     }
   }
 
@@ -454,6 +521,98 @@
   }
 
   // --- Subtitles ---
+  const SUB_LANGS = [
+    ["en", "English"], ["hi", "हिन्दी"], ["es", "Español"], ["fr", "Français"],
+    ["de", "Deutsch"], ["ja", "日本語"], ["zh-CN", "中文"], ["ko", "한국어"],
+    ["ar", "العربية"], ["pt", "Português"], ["it", "Italiano"], ["ru", "Русский"],
+    ["id", "Indonesia"], ["vi", "Tiếng Việt"], ["tr", "Türkçe"], ["th", "ไทย"],
+    ["nl", "Nederlands"], ["pl", "Polski"], ["uk", "Українська"], ["fa", "فارسی"],
+    ["ms", "Bahasa Melayu"], ["fil", "Filipino"],
+  ];
+  SUB_LANGS.forEach(([c, n]) => {
+    const opt = document.createElement("option");
+    opt.value = c;
+    opt.textContent = n;
+    subTrLang.appendChild(opt);
+  });
+
+  if (window.chrome && window.chrome.webview) {
+    window.chrome.webview.addEventListener("message", (ev) => {
+      const m = ev && ev.data;
+      if (!m || !m.__madify_tr || m.kind !== "batch") return;
+      const entry = subTrPending.get(m.rid);
+      if (!entry) return;
+      subTrPending.delete(m.rid);
+      if (m.err) entry.reject(new Error(m.err));
+      else entry.resolve(m.items || []);
+    });
+  }
+
+  function translateBatchViaHost(texts, tl) {
+    if (!window.chrome || !window.chrome.webview) {
+      return Promise.reject(new Error("Host translator unavailable"));
+    }
+    return new Promise((resolve, reject) => {
+      const rid = ++subTrRid;
+      const timer = setTimeout(() => {
+        if (subTrPending.delete(rid)) reject(new Error("Translation timed out"));
+      }, 20000);
+      subTrPending.set(rid, {
+        resolve: (items) => { clearTimeout(timer); resolve(items); },
+        reject: (err) => { clearTimeout(timer); reject(err); },
+      });
+      window.chrome.webview.postMessage({ __madify_tr: true, kind: "batch", rid, gen: 1, tl, texts });
+    });
+  }
+
+  async function translateActiveSubtitles() {
+    const track = subTracks[activeSubIndex];
+    if (!track || !track.cues.length) { showOsd("Load a subtitle track first"); return; }
+    const tl = subTrLang.value || "en";
+    btnSubTranslate.disabled = true;
+    btnSubTranslate.textContent = "…";
+    showOsd(`Translating ${track.cues.length} cues…`);
+    try {
+      const outCues = [];
+      const CHUNK = 28;
+      for (let i = 0; i < track.cues.length; i += CHUNK) {
+        const slice = track.cues.slice(i, i + CHUNK);
+        const texts = slice.map((c) => c.text.replace(/<[^>]+>/g, ""));
+        const translated = await translateBatchViaHost(texts, tl);
+        slice.forEach((c, idx) => {
+          outCues.push({ ...c, text: (translated[idx] || c.text) });
+        });
+      }
+      subTracks.push({ name: `${track.name} · ${tl.toUpperCase()}`, cues: outCues });
+      activeSubIndex = subTracks.length - 1;
+      renderSubList();
+      updateSubtitleText();
+      showOsd(`Translated to ${tl.toUpperCase()}`);
+    } catch (err) {
+      showOsd(`Translate failed: ${err && err.message ? err.message : "error"}`);
+    } finally {
+      btnSubTranslate.disabled = false;
+      btnSubTranslate.textContent = "Translate";
+    }
+  }
+
+  async function loadSubtitleUrl(url) {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) return;
+      const text = await res.text();
+      const parser = window.SrtParser;
+      const tail = url.split("/").pop().split("?")[0] || "auto-sub.vtt";
+      const cues = parser ? parser.parseSubtitles(text, tail, 0) : [];
+      if (!cues.length) return;
+      subTracks.push({ name: tail, cues });
+      activeSubIndex = subTracks.length - 1;
+      renderSubList();
+      updateSubtitleText();
+      showOsd(`Subtitles loaded: ${tail}`);
+    } catch (_) {}
+  }
+
   function loadSubtitleFile(file) {
     const reader = new FileReader();
     reader.onload = () => {
@@ -588,6 +747,28 @@
     subOffsetVal.textContent = `${subOffset.toFixed(1)}s`;
     updateSubtitleText();
   });
+  btnSubTranslate.addEventListener("click", translateActiveSubtitles);
+  btnAb.addEventListener("click", () => {
+    if (!video.duration) { showOsd("Load media first"); return; }
+    if (abA === null) {
+      abA = video.currentTime;
+      abB = null;
+      showOsd(`Loop A set at ${fmtTime(abA)}`);
+    } else if (abB === null) {
+      if (video.currentTime > abA + 0.5) {
+        abB = video.currentTime;
+        showOsd(`A–B Loop: ${fmtTime(abA)} → ${fmtTime(abB)}`);
+      } else {
+        abA = null;
+        showOsd("A–B Loop cleared");
+      }
+    } else {
+      abA = null;
+      abB = null;
+      showOsd("A–B Loop cleared");
+    }
+    updateAbBar();
+  });
 
   btnShuffle.addEventListener("click", () => {
     if (queue.length < 2) return;
@@ -663,6 +844,9 @@
   });
   video.addEventListener("timeupdate", () => {
     const dur = video.duration || 0;
+    if (abA !== null && abB !== null && video.currentTime >= abB) {
+      video.currentTime = abA;
+    }
     const pct = dur > 0 ? (video.currentTime / dur) * 100 : 0;
     seekFill.style.width = `${pct}%`;
     curTime.textContent = fmtTime(video.currentTime);
@@ -670,6 +854,7 @@
     if (video.buffered.length && dur > 0) {
       seekBuf.style.width = `${(video.buffered.end(video.buffered.length - 1) / dur) * 100}%`;
     }
+    updateAbBar();
     updateSubtitleText();
   });
 
@@ -798,6 +983,12 @@
       btnLoop.classList.toggle("btn-accent", lp !== "off");
     }
     if (p.get("autoplay") === "0") autoPlay = false;
+    const trL = p.get("trLang");
+    if (trL && Array.from(subTrLang.options).some((o) => o.value === trL)) {
+      subTrLang.value = trL;
+    }
+    const subUrl = p.get("sub");
+    if (subUrl) loadSubtitleUrl(subUrl);
     const src = p.get("src");
     if (src) {
       openStream(src, p.get("name") || undefined, p.get("kind") || undefined);

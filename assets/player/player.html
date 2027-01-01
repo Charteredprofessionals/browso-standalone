@@ -49,6 +49,7 @@
         <div class="audio-disc" id="audioDisc">♪</div>
         <div class="audio-name" id="audioName">Audio Track</div>
         <div class="audio-sub" id="audioSub">Local Audio</div>
+        <canvas class="audio-viz" id="audioViz" width="280" height="54" aria-hidden="true"></canvas>
       </div>
 
       <!-- Subtitle Overlay -->
@@ -91,6 +92,10 @@
           <button class="btn btn-sm" id="btnSubPlus" title="Shift +0.5s">+0.5s</button>
         </div>
       </div>
+      <div class="popover-row sub-tr-row">
+        <select id="subTrLang" class="select-sm" aria-label="Subtitle target language"></select>
+        <button class="btn btn-sm btn-accent" id="btnSubTranslate" title="Translate active subtitle track via Browso Translator">Translate</button>
+      </div>
     </div>
 
     <!-- Compact EQ Popover -->
@@ -121,6 +126,7 @@
       <div class="seek-row" id="seekRow">
         <div class="seek-track">
           <div class="seek-buf" id="seekBuf"></div>
+          <div class="seek-ab" id="seekAb" hidden></div>
           <div class="seek-fill" id="seekFill"></div>
         </div>
         <div class="seek-tip" id="seekTip">00:00</div>
@@ -138,6 +144,7 @@
           <span class="vol-val" id="volVal">100%</span>
         </div>
         <div class="ctrl-group">
+          <button class="btn btn-sm" id="btnAb" title="A–B Loop (click to set A, B, or clear)">A–B</button>
           <button class="btn btn-sm" id="btnSub" title="Subtitles (S)">CC</button>
           <select class="select-sm" id="speedSelect" title="Playback speed ([ / ])">
             <option value="0.5">0.5×</option>

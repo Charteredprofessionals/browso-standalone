@@ -31,6 +31,8 @@ pub(crate) const LIVE: &str = "Live streams cannot be downloaded yet";
 pub(crate) const SEPARATE: &str = "Audio and video are separate and could not be merged";
 const MAX_KEY_BYTES: usize = 64;
 const MAX_SEGMENT_BYTES: usize = 64 * 1024 * 1024;
+pub(crate) const IO_BUF_BYTES: usize = 128 * 1024;
+pub(crate) const PARALLEL_SEGMENTS: usize = 4;
 
 pub(crate) type Fallible<T> = Result<T, &'static str>;
 
@@ -362,6 +364,17 @@ fn ext_for_mime(mime: &str, fallback_ext: &str, kind: Kind) -> String {
 
 /// Turns a request the page makes into a media item. `media` when it comes from a `<video>` or `<audio>`;
 /// otherwise only playlists count, because scripts fetch streams in pieces that are useless one by one.
+/// True when `url` is a sniffable HTTP(S) WebVTT or SRT subtitle track (not from a refused host).
+pub fn is_subtitle_url(url: &str) -> bool {
+    if !url.starts_with("http://") && !url.starts_with("https://") {
+        return false;
+    }
+    if refused(url) {
+        return false;
+    }
+    matches!(url_ext(url).as_str(), "vtt" | "srt")
+}
+
 pub fn classify_request(url: &str, media: bool, referer: &str, origin: &str, ua: &str) -> Option<MediaItem> {
     if !url.starts_with("http://") && !url.starts_with("https://") {
         return None;
@@ -986,7 +999,7 @@ pub(crate) fn fetch(src: &Source, url: &str, range: Option<(i64, i64)>, file: &m
     // Some servers only answer requests that carry a range.
     let mut always = false;
     let mut whole = whole;
-    let mut buf = vec![0u8; 65_536];
+    let mut buf = vec![0u8; IO_BUF_BYTES];
     let restart = |file: &mut File, done: &mut i64| {
         job.got.fetch_sub(*done, Relaxed);
         *done = 0;
@@ -1181,42 +1194,155 @@ fn download_hls(item: &MediaItem, src: &Source, file: &mut File, job: &Job) -> F
     if sound.as_ref().is_some_and(|s| !s.mp4 || !video.mp4) {
         return Err(SEPARATE);
     }
+    download_hls_tracks(src, &video, sound.as_ref(), file, job)
+}
+
+/// Downloads `total` HLS/DASH segments concurrently using 4 workers writing out-of-order temp slots
+/// straight to disk with 128 KB `BufWriter` buffers, then concatenates them in exact index order.
+pub(crate) fn fetch_segments_parallel<F>(
+    total: usize,
+    slot_dir: &Path,
+    tag: &str,
+    job: &Job,
+    progress: (i64, i64),
+    out_file: &mut File,
+    fetch_one: F,
+) -> Fallible<()>
+where
+    F: Fn(usize, &mut File) -> Fallible<()> + Sync,
+{
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::Mutex;
+
+    let (count_all, done_base) = progress;
+
+    if total == 0 {
+        return Ok(());
+    }
+    if total == 1 {
+        fetch_one(0, out_file)?;
+        let done = done_base + 1;
+        job.total.store((job.got.load(Relaxed) as i128 * count_all as i128 / done.max(1) as i128) as i64, Relaxed);
+        return Ok(());
+    }
+
+    let slots: Vec<PathBuf> = (0..total)
+        .map(|i| slot_dir.join(format!("{tag}.seg{i}")))
+        .collect();
+    struct SlotGuard<'a>(&'a [PathBuf]);
+    impl Drop for SlotGuard<'_> {
+        fn drop(&mut self) {
+            for p in self.0 {
+                let _ = std::fs::remove_file(p);
+            }
+        }
+    }
+    let _cleanup = SlotGuard(&slots);
+
+    let next_idx = AtomicUsize::new(0);
+    let done_cnt = AtomicUsize::new(0);
+    let first_err: Mutex<Option<&'static str>> = Mutex::new(None);
+    let workers = PARALLEL_SEGMENTS.min(total);
+
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| {
+                loop {
+                    if first_err.lock().is_ok_and(|g| g.is_some()) || job.canceled.load(Relaxed) {
+                        break;
+                    }
+                    let idx = next_idx.fetch_add(1, Relaxed);
+                    if idx >= total {
+                        break;
+                    }
+                    let res = (|| -> Fallible<()> {
+                        let mut sf = File::create(&slots[idx]).map_err(disk)?;
+                        fetch_one(idx, &mut sf)?;
+                        sf.flush().map_err(disk)?;
+                        Ok(())
+                    })();
+                    match res {
+                        Ok(()) => {
+                            let d = done_base + done_cnt.fetch_add(1, Relaxed) as i64 + 1;
+                            job.total.store((job.got.load(Relaxed) as i128 * count_all as i128 / d.max(1) as i128) as i64, Relaxed);
+                        }
+                        Err(e) => {
+                            if let Ok(mut g) = first_err.lock() {
+                                if g.is_none() {
+                                    *g = Some(e);
+                                }
+                            }
+                            break;
+                        }
+                    }
+                }
+            });
+        }
+    });
+
+    if let Some(e) = first_err.into_inner().unwrap_or(None) {
+        return Err(e);
+    }
+    job.go_on()?;
+
+    let mut out = BufWriter::with_capacity(IO_BUF_BYTES, out_file);
+    let mut copy_buf = vec![0u8; IO_BUF_BYTES];
+    for p in &slots {
+        job.go_on()?;
+        let mut sf = File::open(p).map_err(disk)?;
+        loop {
+            let n = sf.read(&mut copy_buf).map_err(disk)?;
+            if n == 0 {
+                break;
+            }
+            out.write_all(&copy_buf[..n]).map_err(disk)?;
+        }
+        drop(sf);
+        let _ = std::fs::remove_file(p);
+    }
+    out.flush().map_err(disk)?;
+    Ok(())
+}
+
+fn download_hls_tracks(src: &Source, video: &HlsMedia, sound: Option<&HlsMedia>, file: &mut File, job: &Job) -> Fallible<(PathBuf, &'static str)> {
+    let first = job.parts.lock().ok().and_then(|p| p.first().cloned()).ok_or(FAILED)?;
+    let slot_dir = first.parent().map(Path::to_path_buf).unwrap_or_else(std::env::temp_dir);
     let count = (video.segments.len() + sound.as_ref().map_or(0, |s| s.segments.len())) as i64;
-    let mut done = 0;
-    let mut key_cache: std::collections::HashMap<String, [u8; 16]> = std::collections::HashMap::new();
-    let mut save = |list: &[Segment], file: &mut File| -> Fallible<()> {
-        for s in list {
+    let key_cache: std::sync::Mutex<std::collections::HashMap<String, [u8; 16]>> = std::sync::Mutex::new(std::collections::HashMap::new());
+    let save = |list: &[Segment], tag: &str, done_base: i64, out_file: &mut File| -> Fallible<()> {
+        let base_tag = format!("{}-{tag}", first.file_name().and_then(|n| n.to_str()).unwrap_or("hls"));
+        fetch_segments_parallel(list.len(), &slot_dir, &base_tag, job, (count, done_base), out_file, |idx, sf| {
+            let s = &list[idx];
             if let Some(hk) = &s.key {
-                let key = if let Some(cached) = key_cache.get(&hk.uri) {
-                    *cached
+                let cached = key_cache.lock().ok().and_then(|m| m.get(&hk.uri).copied());
+                let key = if let Some(k) = cached {
+                    k
                 } else {
                     let raw = fetch_bytes(src, &hk.uri, None, job, MAX_KEY_BYTES)?;
                     let k: [u8; 16] = raw.try_into().map_err(|_| LOCKED)?;
-                    key_cache.insert(hk.uri.clone(), k);
+                    if let Ok(mut m) = key_cache.lock() {
+                        m.insert(hk.uri.clone(), k);
+                    }
                     k
                 };
                 let iv = hk.iv.unwrap_or_else(|| (s.seq as u128).to_be_bytes());
                 let cipher = fetch_bytes(src, &s.url, s.range, job, MAX_SEGMENT_BYTES)?;
                 let plain = decrypt_aes128_cbc(&cipher, &key, &iv)?;
-                file.write_all(&plain).map_err(disk)?;
+                sf.write_all(&plain).map_err(disk)?;
                 job.got.fetch_add(plain.len() as i64, Relaxed);
             } else {
-                fetch(src, &s.url, s.range, file, job, None)?;
+                fetch(src, &s.url, s.range, sf, job, None)?;
             }
-            done += 1;
-            // The full size is unknown until the end, so it is estimated from the pieces so far.
-            job.total.store((job.got.load(Relaxed) as i128 * count as i128 / done as i128) as i64, Relaxed);
-        }
-        Ok(())
+            Ok(())
+        })
     };
-    save(&video.segments, file)?;
-    let first = job.parts.lock().ok().and_then(|p| p.first().cloned()).ok_or(FAILED)?;
+    save(&video.segments, "v", 0, file)?;
     let Some(sound) = sound else {
         let raw = video.segments.iter().all(|s| url_ext(&s.url) == "aac");
         return Ok((first, if video.mp4 { "mp4" } else if raw { "aac" } else { "ts" }));
     };
     let (a, out) = (job.part("audio")?, job.part("mux")?);
-    save(&sound.segments, &mut File::create(&a).map_err(disk)?)?;
+    save(&sound.segments, "a", video.segments.len() as i64, &mut File::create(&a).map_err(disk)?)?;
     mux_fmp4(&first, &a, &out, job)?;
     Ok((out, "mp4"))
 }
@@ -1644,7 +1770,7 @@ fn next_frag(f: &mut File, file_len: u64, pos: u64, timescale: u32) -> Result<Op
 
 fn copy_exact(src: &mut File, start: u64, mut len: u64, dst: &mut BufWriter<File>) -> Result<(), &'static str> {
     src.seek(SeekFrom::Start(start)).map_err(|_| "Berkas gagal ditulis")?;
-    let mut buf = [0u8; 65_536];
+    let mut buf = vec![0u8; IO_BUF_BYTES];
     while len > 0 {
         let want = (buf.len() as u64).min(len) as usize;
         src.read_exact(&mut buf[..want]).map_err(|_| "Berkas gagal ditulis")?;
@@ -1723,7 +1849,7 @@ pub fn mux_fmp4(video_path: &Path, audio_path: &Path, out_path: &Path, job: &Job
     let merged_moov = make_box(b"moov", &moov_payload);
 
     let out_file = File::create(out_path).map_err(disk)?;
-    let mut writer = BufWriter::with_capacity(65_536, out_file);
+    let mut writer = BufWriter::with_capacity(IO_BUF_BYTES, out_file);
     writer.write_all(&v_ftyp).map_err(disk)?;
     writer.write_all(&merged_moov).map_err(disk)?;
 
@@ -1765,6 +1891,42 @@ pub fn mux_fmp4(video_path: &Path, audio_path: &Path, out_path: &Path, job: &Job
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parallel_segments_reassemble_in_order() {
+        let dir = std::env::temp_dir().join(format!("browso-par-seg-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let out_path = dir.join("out.bin");
+        let job = Job::dummy();
+        let mut out_file = File::create(&out_path).unwrap();
+        let expected: Vec<Vec<u8>> = (0..8u8).map(|i| vec![i + 10; 4096]).collect();
+        fetch_segments_parallel(8, &dir, "t", &job, (8, 0), &mut out_file, |idx, f| {
+            // Deliberately invert sleep so workers finish out of order.
+            std::thread::sleep(Duration::from_millis(((7 - idx) * 4) as u64));
+            f.write_all(&expected[idx]).map_err(disk)?;
+            job.got.fetch_add(expected[idx].len() as i64, Relaxed);
+            Ok(())
+        })
+        .unwrap();
+        drop(out_file);
+        let got = std::fs::read(&out_path).unwrap();
+        let flat: Vec<u8> = expected.into_iter().flatten().collect();
+        assert_eq!(got, flat);
+        // Verify all temp slot files were cleaned up.
+        for i in 0..8 {
+            assert!(!dir.join(format!("t.seg{i}")).exists());
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn classifies_subtitle_urls() {
+        assert!(is_subtitle_url("https://cdn.example.com/subs/en.vtt?token=abc"));
+        assert!(is_subtitle_url("http://example.com/movie.srt#track1"));
+        assert!(!is_subtitle_url("https://example.com/video.mp4"));
+        assert!(!is_subtitle_url("file:///C:/subs/en.vtt"));
+        assert!(!is_subtitle_url("https://www.youtube.com/api/timedtext.vtt"));
+    }
 
     #[test]
     fn classifies_requests() {

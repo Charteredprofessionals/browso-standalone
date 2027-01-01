@@ -571,18 +571,23 @@ pub fn probe_dash(item: &MediaItem, cookie: &str) -> Vec<MediaItem> {
     if out.is_empty() { vec![known] } else { out }
 }
 
-fn save_rep(src: &Source, rep: &DashRep, file: &mut File, job: &Job, done: &mut i64, count: i64) -> Fallible<()> {
+fn save_rep(src: &Source, rep: &DashRep, file: &mut File, job: &Job, tag: &str, done: &mut i64, count: i64) -> Fallible<()> {
     if let Some(u) = &rep.single_url {
         fetch(src, u, None, file, job, None)?;
         *done += 1;
         job.total.store((job.got.load(Relaxed) as i128 * count as i128 / (*done).max(1) as i128) as i64, Relaxed);
         return Ok(());
     }
-    for s in &rep.segments {
-        fetch(src, &s.url, s.range, file, job, None)?;
-        *done += 1;
-        job.total.store((job.got.load(Relaxed) as i128 * count as i128 / (*done).max(1) as i128) as i64, Relaxed);
-    }
+    let slot_dir = job
+        .first_part()
+        .and_then(|p| p.parent().map(std::path::Path::to_path_buf))
+        .unwrap_or_else(std::env::temp_dir);
+    let base_tag = format!("dash-{tag}-{}", std::process::id());
+    crate::media::fetch_segments_parallel(rep.segments.len(), &slot_dir, &base_tag, job, (count, *done), file, |idx, sf| {
+        let s = &rep.segments[idx];
+        fetch(src, &s.url, s.range, sf, job, None)
+    })?;
+    *done += rep.segments.len() as i64;
     Ok(())
 }
 
@@ -606,7 +611,7 @@ pub fn download_dash(item: &MediaItem, src: &Source, file: &mut File, job: &Job)
         let Some(audio) = m.audios.first() else { return Err(REFUSED) };
         let mut done = 0i64;
         let count = audio.segments.len().max(1) as i64;
-        save_rep(src, audio, file, job, &mut done, count)?;
+        save_rep(src, audio, file, job, "aonly", &mut done, count)?;
         let first = job.first_part().ok_or(FAILED)?;
         let ext = if audio.is_mp4 { "m4a" } else { "webm" };
         return Ok((first, ext));
@@ -630,14 +635,14 @@ pub fn download_dash(item: &MediaItem, src: &Source, file: &mut File, job: &Job)
     let count = (v_count + a_count).max(1) as i64;
     let mut done = 0i64;
 
-    save_rep(src, video, file, job, &mut done, count)?;
+    save_rep(src, video, file, job, "v", &mut done, count)?;
     let first = job.first_part().ok_or(FAILED)?;
     let Some(audio) = audio else {
         return Ok((first, if video.is_mp4 { "mp4" } else { "webm" }));
     };
 
     let (a_path, out_path) = (job.part("audio")?, job.part("mux")?);
-    save_rep(src, audio, &mut File::create(&a_path).map_err(disk)?, job, &mut done, count)?;
+    save_rep(src, audio, &mut File::create(&a_path).map_err(disk)?, job, "a", &mut done, count)?;
     mux_fmp4(&first, &a_path, &out_path, job)?;
     Ok((out_path, "mp4"))
 }

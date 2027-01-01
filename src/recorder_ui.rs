@@ -4,14 +4,14 @@
 //! Browso Downloads and launch immediately in `browso://player`.
 
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{BufWriter, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use windows::Win32::Foundation::RECT;
 
-use crate::recorder::{self, MonitorDesc, RecConfig, RecSession, BITRATES, FPS_OPTIONS};
+use crate::recorder::{self, AudioDeviceDesc, MonitorDesc, RecConfig, RecSession, BITRATES, FPS_OPTIONS};
 use super::ui::{lerp, op};
 use super::*;
 
@@ -25,6 +25,8 @@ pub const OP_PLAY: u8 = 6;
 pub const OP_FOLDER: u8 = 7;
 pub const OP_REMOVE: u8 = 8;
 pub const OP_OPEN_DOWNLOADS: u8 = 9;
+pub const OP_AUDIO: u8 = 10;
+pub const OP_AUDIO_DEV: u8 = 11;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct RecItem {
@@ -44,12 +46,25 @@ impl RecItem {
     }
 }
 
+/// 4 MB shared-memory ring slot used to stream raw WebM bytes from WebView2 without base64 overhead.
+pub const REC_SB_BYTES: usize = 4 * 1024 * 1024;
+
+/// Owned handle to a mapped WebView2 `ICoreWebView2SharedBuffer` for `https://recorder.browso.local`.
+pub struct RecSharedBuf {
+    pub _buf: webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2SharedBuffer,
+    pub ptr: *mut u8,
+    pub size: usize,
+    pub tab_id: u64,
+}
+
 /// Active streaming write handle for `https://recorder.browso.local` WebM chunks.
 pub struct WebRecStream {
     pub id: String,
     pub tmp_path: PathBuf,
     pub final_path: PathBuf,
+    pub file: Option<BufWriter<fs::File>>,
     pub bytes: u64,
+    pub error: Option<String>,
 }
 
 pub struct RecorderState {
@@ -59,9 +74,14 @@ pub struct RecorderState {
     pub fps_idx: usize,
     pub quality_idx: usize,
     pub show_cursor: bool,
+    pub show_audio: bool,
+    pub audio_devices: Vec<AudioDeviceDesc>,
+    /// `0` = Windows Default Output; `1..=len` = specific endpoint in `audio_devices`.
+    pub audio_dev_idx: usize,
     pub active: Option<Arc<RecSession>>,
     pub active_started_at: u64,
     pub web_stream: Option<WebRecStream>,
+    pub shared_buf: Option<RecSharedBuf>,
     pub last_status: String,
 }
 
@@ -74,9 +94,13 @@ impl Default for RecorderState {
             fps_idx: 0,
             quality_idx: 1, // High (8 Mbps)
             show_cursor: true,
+            show_audio: true, // Capture system / web audio via WASAPI loopback by default
+            audio_devices: Vec::new(),
+            audio_dev_idx: 0,
             active: None,
             active_started_at: 0,
             web_stream: None,
+            shared_buf: None,
             last_status: String::new(),
         }
     }
@@ -184,6 +208,33 @@ impl App {
         } else {
             self.rec.monitor_idx = 0;
         }
+        self.rec.audio_devices = recorder::list_audio_devices();
+        if self.rec.audio_dev_idx > self.rec.audio_devices.len() {
+            self.rec.audio_dev_idx = 0;
+        }
+    }
+
+    fn selected_audio_device_id(&self) -> Option<String> {
+        self.rec
+            .audio_dev_idx
+            .checked_sub(1)
+            .and_then(|i| self.rec.audio_devices.get(i))
+            .map(|d| d.id.clone())
+    }
+
+    fn selected_audio_label(&self) -> String {
+        let name = self
+            .rec
+            .audio_dev_idx
+            .checked_sub(1)
+            .and_then(|i| self.rec.audio_devices.get(i))
+            .map_or("Default Output", |d| d.name.as_str());
+        if name.chars().count() > 22 {
+            let cut: String = name.chars().take(21).collect();
+            format!("{cut}…")
+        } else {
+            name.to_string()
+        }
     }
 
     pub(super) fn poll_recorder(&mut self) -> bool {
@@ -195,18 +246,24 @@ impl App {
             recorder::STATE_DONE => {
                 let dur = session.elapsed_ms.load(std::sync::atomic::Ordering::Relaxed);
                 let bytes = session.bytes.load(std::sync::atomic::Ordering::Relaxed);
+                let has_audio = session.audio_active.load(std::sync::atomic::Ordering::Relaxed);
                 let path = session.out_path.clone();
                 let name = path
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_default();
+                let engine = if has_audio {
+                    "MP4 · H264 + AAC"
+                } else {
+                    "MP4 · VIDEO ONLY"
+                };
                 self.rec.active = None;
-                self.rec.last_status = format!("Saved {name} ({})", format_bytes(bytes));
+                self.rec.last_status = format!("Saved {name} ({engine}, {})", format_bytes(bytes));
                 self.rec.items.insert(
                     0,
                     RecItem {
                         path: path.clone(),
-                        engine: "MP4 · NATIVE".into(),
+                        engine: engine.into(),
                         duration_ms: dur,
                         size_bytes: bytes,
                         created_at: now(),
@@ -241,6 +298,18 @@ impl App {
         self.open_with(&url, burn);
     }
 
+    /// Notify `https://recorder.browso.local` of a save error so the UI never hangs on "Saving…".
+    fn report_web_rec_error(&self, tab_id: u64, msg: &str) {
+        if let Ok(m_js) = serde_json::to_string(msg) {
+            let js = format!("window.__browsoRecError && window.__browsoRecError({m_js});");
+            if let Some(i) = self.index(tab_id) {
+                if let Some(view) = self.tabs[i].view.as_ref() {
+                    view.exec_js(&js);
+                }
+            }
+        }
+    }
+
     /// Handles `chrome.webview.postMessage({ __browso_rec: ... })` from `https://recorder.browso.local`.
     pub(super) fn handle_recorder_msg(&mut self, tab_id: u64, raw_msg: &str) {
         let Ok(v) = serde_json::from_str::<serde_json::Value>(raw_msg) else {
@@ -248,7 +317,21 @@ impl App {
         };
         let action = v["__browso_rec"].as_str().unwrap_or("");
         match action {
+            "init_sb" => {
+                if let (Some(env), Some(i)) = (self.env.as_ref(), self.index(tab_id)) {
+                    if let Some(view) = self.tabs[i].view.as_ref() {
+                        if let Some((buf, ptr, size)) = view.share_recorder_buffer(env, REC_SB_BYTES) {
+                            self.rec.shared_buf = Some(RecSharedBuf { _buf: buf, ptr, size, tab_id });
+                        }
+                    }
+                }
+            }
             "start" => {
+                // Close any stale abandoned stream before starting a fresh session.
+                if let Some(old) = self.rec.web_stream.take() {
+                    drop(old.file);
+                    let _ = fs::remove_file(&old.tmp_path);
+                }
                 let id = v["id"].as_str().unwrap_or("web").to_string();
                 let ext = match v["ext"].as_str() {
                     Some("mp4") => "mp4",
@@ -257,48 +340,135 @@ impl App {
                 let final_path = recorder::unique_output_path(&self.recorder_dir(), ext);
                 let tmp_path = final_path.with_extension(format!("{ext}.tmp"));
                 let _ = fs::remove_file(&tmp_path);
+                let file = match OpenOptions::new()
+                    .create(true)
+                    .write(true)
+                    .truncate(true)
+                    .open(&tmp_path)
+                {
+                    Ok(f) => Some(BufWriter::with_capacity(crate::media::IO_BUF_BYTES, f)),
+                    Err(e) => {
+                        let msg = format!("Cannot open output file: {e}");
+                        self.rec.last_status = msg.clone();
+                        self.report_web_rec_error(tab_id, &msg);
+                        return;
+                    }
+                };
                 self.rec.web_stream = Some(WebRecStream {
                     id,
                     tmp_path,
                     final_path,
+                    file,
                     bytes: 0,
+                    error: None,
                 });
+            }
+            "chunk_sb" => {
+                let id = v["id"].as_str().unwrap_or("");
+                let len = v["len"].as_u64().unwrap_or(0) as usize;
+                let seq = v["seq"].as_u64().unwrap_or(0);
+                let slice_opt = self
+                    .rec
+                    .shared_buf
+                    .as_ref()
+                    .filter(|sb| sb.tab_id == tab_id && len <= sb.size)
+                    .map(|sb| unsafe { std::slice::from_raw_parts(sb.ptr, len) });
+                if let (Some(raw), Some(ws)) = (slice_opt, self.rec.web_stream.as_mut().filter(|s| s.id == id)) {
+                    if let Some(f) = ws.file.as_mut() {
+                        if let Err(e) = f.write_all(raw) {
+                            ws.error = Some(format!("Disk write failed: {e}"));
+                        } else {
+                            ws.bytes = ws.bytes.saturating_add(raw.len() as u64);
+                        }
+                    }
+                }
+                if let Some(i) = self.index(tab_id) {
+                    if let Some(view) = self.tabs[i].view.as_ref() {
+                        view.exec_js(&format!("window.__browsoRecAck && window.__browsoRecAck({seq});"));
+                    }
+                }
             }
             "chunk" => {
                 let id = v["id"].as_str().unwrap_or("");
                 let Some(b64) = v["data"].as_str() else {
                     return;
                 };
-                if let Some(ws) = self.rec.web_stream.as_mut().filter(|s| s.id == id) {
-                    if let Some(raw) = decode_base64(b64) {
-                        if let Ok(mut f) = OpenOptions::new()
-                            .create(true)
-                            .append(true)
-                            .open(&ws.tmp_path)
-                        {
-                            if f.write_all(&raw).is_ok() {
-                                ws.bytes = ws.bytes.saturating_add(raw.len() as u64);
-                            }
+                let Some(ws) = self.rec.web_stream.as_mut().filter(|s| s.id == id) else {
+                    return;
+                };
+                let Some(raw) = decode_base64(b64) else {
+                    ws.error = Some("Invalid media chunk received from WebView2".into());
+                    return;
+                };
+                if ws.file.is_none() {
+                    ws.file = OpenOptions::new()
+                        .create(true)
+                        .append(true)
+                        .open(&ws.tmp_path)
+                        .ok()
+                        .map(|f| BufWriter::with_capacity(crate::media::IO_BUF_BYTES, f));
+                }
+                match ws.file.as_mut() {
+                    Some(f) => {
+                        if let Err(e) = f.write_all(&raw) {
+                            ws.error = Some(format!("Disk write failed: {e}"));
+                        } else {
+                            ws.bytes = ws.bytes.saturating_add(raw.len() as u64);
                         }
+                    }
+                    None => {
+                        ws.error = Some("Temporary recording file could not be opened".into());
                     }
                 }
             }
             "finish" => {
                 let id = v["id"].as_str().unwrap_or("");
                 let dur_ms = v["duration_ms"].as_u64().unwrap_or(0);
-                let Some(ws) = self.rec.web_stream.take().filter(|s| s.id == id) else {
+                let had_js_errors = v["had_errors"].as_bool().unwrap_or(false);
+                if self.rec.web_stream.as_ref().is_none_or(|s| s.id != id) {
+                    self.report_web_rec_error(tab_id, "Recording session was closed before saving");
+                    return;
+                }
+                let Some(mut ws) = self.rec.web_stream.take() else {
                     return;
                 };
+                if let Some(mut f) = ws.file.take() {
+                    let _ = f.flush();
+                }
+                if let Some(err) = ws.error {
+                    let _ = fs::remove_file(&ws.tmp_path);
+                    self.rec.last_status = format!("Save failed: {err}");
+                    self.report_web_rec_error(tab_id, &err);
+                    return;
+                }
+                if had_js_errors {
+                    let _ = fs::remove_file(&ws.tmp_path);
+                    let msg = "One or more video chunks failed while encoding".to_string();
+                    self.rec.last_status = msg.clone();
+                    self.report_web_rec_error(tab_id, &msg);
+                    return;
+                }
+                let tmp_len = fs::metadata(&ws.tmp_path).map(|m| m.len()).unwrap_or(0);
+                if tmp_len == 0 {
+                    let _ = fs::remove_file(&ws.tmp_path);
+                    let msg = "No video data was captured".to_string();
+                    self.rec.last_status = msg.clone();
+                    self.report_web_rec_error(tab_id, &msg);
+                    return;
+                }
                 let ok = fs::rename(&ws.tmp_path, &ws.final_path).is_ok()
                     || (fs::copy(&ws.tmp_path, &ws.final_path).is_ok()
                         && fs::remove_file(&ws.tmp_path).is_ok());
                 if !ok {
                     let _ = fs::remove_file(&ws.tmp_path);
+                    let msg = "Failed to finalize recording file in Browso Downloads".to_string();
+                    self.rec.last_status = msg.clone();
+                    self.report_web_rec_error(tab_id, &msg);
                     return;
                 }
                 let real_bytes = fs::metadata(&ws.final_path)
                     .map(|m| m.len())
-                    .unwrap_or(ws.bytes);
+                    .unwrap_or(tmp_len);
                 let name = ws
                     .final_path
                     .file_name()
@@ -368,11 +538,17 @@ impl App {
                     fps,
                     bitrate,
                     show_cursor: self.rec.show_cursor,
+                    record_audio: self.rec.show_audio,
+                    audio_device_id: self.selected_audio_device_id(),
                     out_path,
                 });
                 self.rec.active = Some(session);
                 self.rec.active_started_at = now();
-                self.rec.last_status = "Recording native H.264 MP4…".into();
+                self.rec.last_status = if self.rec.show_audio {
+                    "Recording H.264 + WASAPI web/system audio…".into()
+                } else {
+                    "Recording native H.264 MP4 (video only)…".into()
+                };
             }
             OP_OPEN_WEB => self.open_web_recorder(),
             OP_CYCLE_MON => {
@@ -383,6 +559,12 @@ impl App {
             }
             OP_FPS => self.rec.fps_idx = (self.rec.fps_idx + 1) % FPS_OPTIONS.len(),
             OP_QUALITY => self.rec.quality_idx = (self.rec.quality_idx + 1) % BITRATES.len(),
+            OP_AUDIO => self.rec.show_audio = !self.rec.show_audio,
+            OP_AUDIO_DEV => {
+                self.rec.audio_devices = recorder::list_audio_devices();
+                let total = self.rec.audio_devices.len() + 1;
+                self.rec.audio_dev_idx = (self.rec.audio_dev_idx + 1) % total.max(1);
+            }
             OP_CURSOR => self.rec.show_cursor = !self.rec.show_cursor,
             OP_PLAY => {
                 if let Some(item) = self.rec.items.get(idx) {
@@ -427,14 +609,15 @@ impl App {
         let w = s(860).min(area.right - s(40));
         let x = (area.right - w) / 2;
         let recording = self.rec.is_active();
-        let (elapsed_ms, bytes_now, frames_now, finalizing) = match &self.rec.active {
+        let (elapsed_ms, bytes_now, frames_now, audio_on, finalizing) = match &self.rec.active {
             Some(sess) => (
                 sess.elapsed_ms.load(std::sync::atomic::Ordering::Relaxed),
                 sess.bytes.load(std::sync::atomic::Ordering::Relaxed),
                 sess.frames.load(std::sync::atomic::Ordering::Relaxed),
+                sess.audio_active.load(std::sync::atomic::Ordering::Relaxed),
                 sess.state() == recorder::STATE_FINALIZING,
             ),
-            None => (0, 0, 0, false),
+            None => (0, 0, 0, false, false),
         };
 
         let rh = s(78);
@@ -451,7 +634,8 @@ impl App {
             "Finalizing H.264 MP4 container…".to_string()
         } else if recording {
             format!(
-                "● Recording  {}  ·  {} frames  ·  {}",
+                "● Recording{}  {}  ·  {} frames  ·  {}",
+                if audio_on { " + Audio" } else { "" },
                 recorder::format_duration(elapsed_ms),
                 frames_now,
                 format_bytes(bytes_now)
@@ -459,7 +643,7 @@ impl App {
         } else if !self.rec.last_status.is_empty() {
             self.rec.last_status.clone()
         } else {
-            "Native H.264 MP4 (Media Foundation)  ·  Web getDisplayMedia recorder".to_string()
+            "Native H.264 + WASAPI Web Audio MP4  ·  Web getDisplayMedia recorder".to_string()
         };
 
         let rec_lbl = if finalizing {
@@ -498,10 +682,12 @@ impl App {
             .map_or("Primary Display", |m| m.label.as_str());
         let fps_lbl = format!("{} FPS", FPS_OPTIONS[self.rec.fps_idx.min(FPS_OPTIONS.len() - 1)]);
         let qual_lbl = BITRATES[self.rec.quality_idx.min(BITRATES.len() - 1)].1;
+        let audio_lbl = if self.rec.show_audio { "Audio: On" } else { "Audio: Off" };
+        let audio_dev_lbl = self.selected_audio_label();
         let cur_lbl = if self.rec.show_cursor { "Cursor: On" } else { "Cursor: Off" };
 
         c.text(
-            "Native OBS-lite Engine  ·  Saves directly to Browso Downloads",
+            "Native OBS-lite Engine (WASAPI Loopback Audio → AAC)  ·  Saves to Browso Downloads",
             &rect(cr.left + s(18), cr.top + s(10), w - s(36), s(20)),
             &self.fonts.small,
             k.dim,
@@ -509,19 +695,23 @@ impl App {
         );
         let mut bx = cr.left + s(16);
         let by = cr.top + s(40);
-        let items_cfg: [(&str, String, u8, bool); 4] = [
+        let mut items_cfg: Vec<(&str, String, u8, bool)> = vec![
             ("\u{E7F4}", mon_lbl.to_string(), OP_CYCLE_MON, false),
             ("\u{E916}", fps_lbl, OP_FPS, false),
             ("\u{E790}", qual_lbl.to_string(), OP_QUALITY, false),
-            ("\u{E8B0}", cur_lbl.to_string(), OP_CURSOR, self.rec.show_cursor),
+            (if self.rec.show_audio { "\u{E767}" } else { "\u{E74F}" }, audio_lbl.to_string(), OP_AUDIO, self.rec.show_audio),
         ];
+        if self.rec.show_audio {
+            items_cfg.push(("\u{E7F5}", audio_dev_lbl, OP_AUDIO_DEV, false));
+        }
+        items_cfg.push(("\u{E8B0}", cur_lbl.to_string(), OP_CURSOR, self.rec.show_cursor));
         for (glyph, lbl, op_id, active) in items_cfg {
-            let pw = c.text_width(&lbl, &self.fonts.semi) + s(46);
-            if bx + pw > cr.right - s(14) {
+            let pw = c.text_width(&lbl, &self.fonts.semi) + s(38);
+            if bx + pw > cr.right - s(10) {
                 break;
             }
             self.pill(&c, rect(bx, by, pw, s(34)), glyph, &lbl, Hit::Rec(op_id, 0), active);
-            bx += pw + s(8);
+            bx += pw + s(6);
         }
 
         // Section heading

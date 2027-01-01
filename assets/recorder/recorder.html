@@ -45,6 +45,7 @@
           <label class="toggle"><input type="checkbox" id="optSysAudio" checked><span>System / tab audio</span></label>
           <label class="toggle"><input type="checkbox" id="optMic"><span>Microphone</span></label>
         </div>
+        <p class="notice" id="notice" hidden></p>
         <button class="btn btn-rec btn-lg" id="btnStartHero">Choose Source &amp; Record</button>
       </div>
 
@@ -64,6 +65,7 @@
         <span class="rec-dot" id="recDot" hidden></span>
         <strong class="timer" id="timer">00:00</strong>
         <span class="size-label" id="sizeLabel">0 KB</span>
+        <span class="warn-pill" id="audioWarn" hidden>No audio shared — use Record MP4 for web audio</span>
       </div>
       <div class="ctrl-right">
         <button class="btn" id="btnPause" hidden>Pause</button>

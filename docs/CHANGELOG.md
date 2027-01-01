@@ -4,6 +4,26 @@ All notable changes to the standalone Browso browser are documented here.
 
 ---
 
+## [1.4.4] — 2027-01-02
+
+**Release:** https://github.com/Charteredprofessionals/browso-standalone/releases/tag/v1.4.4  
+**Website:** https://charteredprofessionals.github.io/browso-standalone/
+
+### Added
+- **WASAPI Loopback Web/System Audio Recording (`src/recorder.rs`, `src/recorder_ui.rs`):** Native MP4 recorder now captures real-time system/web audio via `AUDCLNT_STREAMFLAGS_LOOPBACK` and encodes H.264 + AAC (`192 kbps` stereo, `44.1/48 kHz`, silence-padded for A/V lock) directly into `IMFSinkWriter`. Added an **`Audio: On/Off`** toggle pill and a zero-PowerShell **Windows Audio Output Device Picker** (`IMMDeviceEnumerator` + registry friendly name).
+- **Zero-Base64 WebView2 `SharedBuffer` IPC (`src/engine.rs`, `src/recorder_ui.rs`, `assets/recorder/recorder.js`):** Streams raw WebM chunks over a `4 MB` `ICoreWebView2Environment12::CreateSharedBuffer` mapping with ack-synchronized doorbell IPC (automatic base64 fallback on older runtimes).
+- **4-Worker Parallel HLS & DASH Segment Fetcher (`src/media.rs`, `src/dash.rs`):** Downloads HLS (incl. AES-128 with shared key cache) and non-DRM DASH VOD segments concurrently to disk temp slots (`Drop` cleanup guard), then concatenates in strict index order via a `128 KB` `BufWriter`.
+- **Page-Level `fetch`/`XHR`/SPA Manifest Hook & Subtitle Sniffing (`src/engine.rs`, `src/media.rs`, `src/app.rs`):** Detects JS-fetched `.m3u8`/`.mpd` manifests, `<track>` / `.vtt` / `.srt` subtitles (auto-forwarded via `&sub=` into `browso://player`), and SPA `pushState`/`replaceState`/`popstate` navigation.
+- **Media Player Polish (`assets/player/`, `src/player_ui.rs`):** Added a live 24-bar **WebAudio Canvas Audio Visualizer**, **A–B Loop** with amber seek-bar highlight, auto-loading `?sub=` tracks, and one-click **Subtitle Cue Translation** powered by Browso's native `src/translate.rs` (22 languages, defaulting to `?trLang=`).
+
+### Fixed
+- **Recorder Save Reliability (`src/recorder.rs`, `src/recorder_ui.rs`, `src/app.rs`, `assets/recorder/recorder.js`):** Fixed non-monotonic video timestamps, added hardware→software H.264 MFT fallback, `ftyp` + `moov` MP4 validation, corrupt-file cleanup on error, `finalize_blocking()` join on `App::quit()`, `await audioCtx.resume()`, audio-aware MIME picking, persistent `128 KB` `BufWriter<File>`, and `window.__browsoRecError(msg)` reporting.
+
+### Changed
+- **`128 KB` I/O Buffers (`src/idm.rs`, `src/media.rs`, `src/recorder_ui.rs`):** Doubled read/write streaming buffers from `64 KB` to `128 KB` (`BufWriter::with_capacity(128 * 1024, ...)`).
+
+---
+
 ## [1.4.3] — 2027-01-01
 
 **Release:** https://github.com/Charteredprofessionals/browso-standalone/releases/tag/v1.4.3  

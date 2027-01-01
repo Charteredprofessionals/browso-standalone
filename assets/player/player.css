@@ -365,6 +365,15 @@ video#video {
   display: none;
 }
 
+.audio-viz {
+  width: 280px;
+  height: 54px;
+  margin-top: 6px;
+  border-radius: 8px;
+  background: rgba(128, 128, 128, 0.08);
+  display: block;
+}
+
 .audio-disc {
   width: 72px;
   height: 72px;
@@ -667,6 +676,23 @@ video#video {
   inset: 0 auto 0 0;
   width: 0%;
   background: var(--border);
+}
+
+.seek-ab {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(245, 158, 11, 0.42);
+  border-left: 2px solid #f59e0b;
+  border-right: 2px solid #f59e0b;
+  pointer-events: none;
+}
+.seek-ab[hidden] { display: none; }
+
+.sub-tr-row {
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+  margin-top: 2px;
 }
 
 .seek-fill {

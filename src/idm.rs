@@ -7,7 +7,7 @@
 
 use std::ffi::c_void;
 use std::fs::{self, File, OpenOptions};
-use std::io::{Seek, SeekFrom, Write};
+use std::io::{BufWriter, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicU8, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -545,10 +545,11 @@ fn run_segment(job: &Arc<IdmJob>, url: &ParsedUrl, part_path: &Path, spec: SegSp
     if !use_range && !(200..300).contains(&status) {
         return Err("Server returned an error");
     }
-    let mut file: File = OpenOptions::new().write(true).create(true).truncate(false).open(part_path).map_err(|_| "Cannot write temp file")?;
-    file.seek(SeekFrom::Start(req_start)).map_err(|_| "Seek failed")?;
+    let file: File = OpenOptions::new().write(true).create(true).truncate(false).open(part_path).map_err(|_| "Cannot write temp file")?;
+    let mut writer = BufWriter::with_capacity(128 * 1024, file);
+    writer.seek(SeekFrom::Start(req_start)).map_err(|_| "Seek failed")?;
 
-    let mut buf = vec![0u8; 64 * 1024];
+    let mut buf = vec![0u8; 128 * 1024];
     loop {
         if !wait_if_paused(job, cp) {
             return Err("Canceled");
@@ -574,7 +575,7 @@ fn run_segment(job: &Arc<IdmJob>, url: &ParsedUrl, part_path: &Path, spec: SegSp
         if !throttle_bytes(n, job, cp) {
             return Err("Canceled");
         }
-        file.write_all(slice).map_err(|_| "Disk write failed")?;
+        writer.write_all(slice).map_err(|_| "Disk write failed")?;
         written += n;
         job.got.fetch_add(n as i64, Relaxed);
         if let Ok(mut segs) = job.segments.lock() {
@@ -589,7 +590,7 @@ fn run_segment(job: &Arc<IdmJob>, url: &ParsedUrl, part_path: &Path, spec: SegSp
             break;
         }
     }
-    file.flush().map_err(|_| "Flush failed")?;
+    writer.flush().map_err(|_| "Flush failed")?;
     Ok(())
 }
 

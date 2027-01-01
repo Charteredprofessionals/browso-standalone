@@ -944,7 +944,11 @@ impl View {
                     }
                     let media = ctx == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_MEDIA;
                     let uri = if id != POP_ID && !media { read(|p| req.Uri(p)) } else { String::new() };
-                    if id != POP_ID && (media || uri.contains(".m3u8") || uri.contains(".mpd")) {
+                    let low_uri = uri.to_ascii_lowercase();
+                    let is_sub = id != POP_ID && (low_uri.contains(".vtt") || low_uri.contains(".srt"));
+                    if is_sub && crate::media::is_subtitle_url(&uri) {
+                        post(Ev::SubFound(id, uri.clone()));
+                    } else if id != POP_ID && (media || low_uri.contains(".m3u8") || low_uri.contains(".mpd")) {
                         let req_uri = if uri.is_empty() { read(|p| req.Uri(p)) } else { uri };
                         let heads = req.Headers()?;
                         let head = |name| read(|p| heads.GetHeader(name, p));
@@ -1006,6 +1010,28 @@ impl View {
                             let at = w.map(|w| read(|p| w.Source(p))).unwrap_or_default();
                             if at.starts_with("https://recorder.browso.local") {
                                 post(Ev::RecMsg(id, msg));
+                            }
+                        } else if msg.len() < 8_192 && msg.contains("\"__browso_media_hook\"") {
+                            let at = w.map(|w| read(|p| w.Source(p))).unwrap_or_default();
+                            if at.starts_with("http://") || at.starts_with("https://") {
+                                if let Ok(v) = serde_json::from_str::<serde_json::Value>(&msg) {
+                                    let kind = v["kind"].as_str().unwrap_or("");
+                                    let url = v["url"].as_str().unwrap_or("");
+                                    match kind {
+                                        "manifest" => {
+                                            if let Some(m) = crate::media::classify_request(url, false, &at, "", "") {
+                                                post(Ev::MediaFound(id, m));
+                                            }
+                                        }
+                                        "subtitle" => {
+                                            if crate::media::is_subtitle_url(url) {
+                                                post(Ev::SubFound(id, url.to_string()));
+                                            }
+                                        }
+                                        "nav" => post(Ev::MediaSpaNav(id)),
+                                        _ => {}
+                                    }
+                                }
                             }
                         } else if msg.len() < 1_000_000 && msg.contains("\"__madify_tr\"") {
                             post(Ev::TrReq(id, msg));
@@ -1103,7 +1129,7 @@ impl View {
             let d3 = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(|_, _| Ok(())));
             self.web.AddScriptToExecuteOnDocumentCreated(&HSTRING::from(STOREFIX), &d3)?;
             let d5 = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(|_, _| Ok(())));
-            self.web.AddScriptToExecuteOnDocumentCreated(&HSTRING::from(format!("{BEHIND_JS};{KEYS_JS}")), &d5)?;
+            self.web.AddScriptToExecuteOnDocumentCreated(&HSTRING::from(format!("{BEHIND_JS};{KEYS_JS};{MEDIA_HOOK_JS}")), &d5)?;
             if self.web.cast::<ICoreWebView2_24>().is_ok() {
                 let d6 = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(|_, _| Ok(())));
                 self.web.AddScriptToExecuteOnDocumentCreated(&HSTRING::from(NOTE_JS), &d6)?;
@@ -1276,6 +1302,29 @@ impl View {
     }
     pub fn exec_js(&self, js: &str) {
         let _ = unsafe { self.web.ExecuteScript(&HSTRING::from(js), None) };
+    }
+
+    /// Allocate a WebView2 `SharedBuffer` (`ICoreWebView2Environment12::CreateSharedBuffer`) and
+    /// share it read/write with `https://recorder.browso.local` for zero-base64 binary chunk streaming.
+    pub fn share_recorder_buffer(&self, env: &Env, size: usize) -> Option<(ICoreWebView2SharedBuffer, *mut u8, usize)> {
+        unsafe {
+            let env12: ICoreWebView2Environment12 = env.cast().ok()?;
+            let sb: ICoreWebView2SharedBuffer = env12.CreateSharedBuffer(size as u64).ok()?;
+            let mut ptr: *mut u8 = std::ptr::null_mut();
+            sb.Buffer(&mut ptr).ok()?;
+            if ptr.is_null() {
+                return None;
+            }
+            let web17: ICoreWebView2_17 = self.web.cast().ok()?;
+            web17
+                .PostSharedBufferToScript(
+                    &sb,
+                    COREWEBVIEW2_SHARED_BUFFER_ACCESS_READ_WRITE,
+                    windows::core::w!("{\"__browso_rec_sb\":true}"),
+                )
+                .ok()?;
+            Some((sb, ptr, size))
+        }
     }
     pub fn show(&mut self, on: bool) {
         unsafe {
@@ -1842,6 +1891,9 @@ const b=+(!e.shiftKey&&(e.button===1||e.button===0&&e.ctrlKey));if(b||was)send({
 
 /// Ctrl+S that the page has no use for. The last word is only known at the very end of the event, so the listener that
 /// decides is added while the event is under way.
+/// Page-level fetch/XHR/track/SPA hook so JS-loaded HLS/DASH manifests and VTT/SRT subtitles are grabbed immediately.
+const MEDIA_HOOK_JS: &str = r#"(()=>{if(window.__browsoMediaHook||window.top!==window||!/^https?:$/i.test(location.protocol)||!window.chrome||!chrome.webview)return;window.__browsoMediaHook=true;const send=chrome.webview.postMessage.bind(chrome.webview);const seen=new Set();const emit=(kind,raw)=>{if(!raw||typeof raw!=='string')return;try{const u=new URL(raw,location.href).href;if(!/^https?:\/\//i.test(u)||seen.has(kind+':'+u))return;if(seen.size<256)seen.add(kind+':'+u);send({__browso_media_hook:true,kind,url:u});}catch(_){}};const check=(raw)=>{if(!raw||typeof raw!=='string')return;const l=raw.toLowerCase();if(/\.m3u8(\?|$|#)|\.mpd(\?|$|#)/.test(l))emit('manifest',raw);else if(/\.vtt(\?|$|#)|\.srt(\?|$|#)/.test(l))emit('subtitle',raw);};if(typeof fetch==='function'){const orig=fetch;window.fetch=function(...a){try{const u=typeof a[0]==='string'?a[0]:(a[0]&&a[0].url)||'';check(u);}catch(_){}return orig.apply(this,a);};}try{const o=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u,...r){try{if(typeof u==='string')check(u);}catch(_){}return o.call(this,m,u,...r);};}catch(_){}const scanTracks=()=>{try{document.querySelectorAll('track[src]').forEach(t=>{const k=(t.getAttribute('kind')||'subtitles').toLowerCase();if(k==='subtitles'||k==='captions')emit('subtitle',t.getAttribute('src'));});}catch(_){}};document.addEventListener('DOMContentLoaded',scanTracks);setInterval(scanTracks,4000);let lastPath=location.pathname+location.search;const onNav=()=>{const p=location.pathname+location.search;if(p!==lastPath){lastPath=p;seen.clear();send({__browso_media_hook:true,kind:'nav',url:location.href});scanTracks();}};['pushState','replaceState'].forEach(fn=>{try{const orig=history[fn];if(typeof orig==='function')history[fn]=function(...a){const r=orig.apply(this,a);setTimeout(onNav,0);return r;};}catch(_){}});window.addEventListener('popstate',()=>setTimeout(onNav,0));})();"#;
+
 const KEYS_JS: &str = r#"(()=>{const w=window.chrome&&chrome.webview;if(!w)return;const send=w.postMessage.bind(w);
 addEventListener('keydown',e=>{if(!e.isTrusted||e.repeat||!e.ctrlKey||e.shiftKey||e.altKey||e.metaKey||e.keyCode!==83)return;
 const last=x=>{if(x===e&&!e.defaultPrevented){e.preventDefault();send({__madify_save:1})}};

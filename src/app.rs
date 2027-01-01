@@ -318,6 +318,10 @@ pub enum Ev {
     CrxPicked(PathBuf),
     /// The network delivered a video, a sound, or a playlist to this tab.
     MediaFound(u64, crate::media::MediaItem),
+    /// A `.vtt` or `.srt` subtitle track was detected on this tab.
+    SubFound(u64, String),
+    /// SPA navigation (`pushState` / `replaceState` / `popstate`) changed the page path.
+    MediaSpaNav(u64),
     /// The page's answer to `ask_media`.
     MediaPage(u64, serde_json::Value),
     /// Read this playlist, with the cookies for its address.
@@ -470,6 +474,8 @@ struct Tab {
     /// The page is suitable for Reader Mode.
     readable: bool,
     media: Vec<crate::media::MediaItem>,
+    /// Sniffed `.vtt` / `.srt` subtitle URLs discovered on the current page.
+    subs: Vec<String>,
     /// Answers still expected before the media menu opens.
     media_wait: u32,
     page: Page,
@@ -1270,7 +1276,7 @@ impl App {
         let blank = self.ext_newtab().filter(|u| u == url).unwrap_or_default();
         let title = if blank.is_empty() { title } else { tr("Tab baru") };
         self.tabs.push(Tab {
-            id, blank, opener: 0, readable: false, media: Vec::new(), media_wait: 0,
+            id, blank, opener: 0, readable: false, media: Vec::new(), subs: Vec::new(), media_wait: 0,
             page: if internal { Page::from_url(url) } else { Page::Web },
             url: if internal { String::new() } else { url.into() },
             title: if internal { String::new() } else if title.is_empty() { host_of(url).into() } else { title.into() },
@@ -1754,6 +1760,12 @@ impl App {
         if self.dl_busy(None) {
             self.modals.push(Modal::ConfirmQuit);
         } else {
+            // Ensure any active native MP4 recording finishes Finalize() so its moov atom is never corrupted.
+            if let Some(sess) = self.rec.active.take() {
+                sess.finalize_blocking();
+                self.rec.active = Some(sess);
+                self.poll_recorder();
+            }
             self.dl_guard(None);
             self.save_all();
             store::flush_persist();
@@ -2688,6 +2700,26 @@ impl App {
                         crate::media::merge_item(&mut self.tabs[i].media, item);
                     }
                 }
+            }
+            Ev::SubFound(id, sub_url) => {
+                if self.set.media_grab {
+                    if let Some(i) = self.index(id) {
+                        let subs = &mut self.tabs[i].subs;
+                        if subs.len() < 12 && !subs.iter().any(|u| u == &sub_url) {
+                            subs.push(sub_url);
+                        }
+                    }
+                }
+                paint = false;
+            }
+            Ev::MediaSpaNav(id) => {
+                if let Some(i) = self.index(id) {
+                    let t = &mut self.tabs[i];
+                    // Drop stale unplayed streams and old subtitles on SPA page change.
+                    t.media.retain(|m| m.playing);
+                    t.subs.clear();
+                }
+                paint = false;
             }
             Ev::MediaPage(id, v) => {
                 let Some(i) = self.index(id) else { return };
