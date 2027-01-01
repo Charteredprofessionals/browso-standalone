@@ -3183,7 +3183,7 @@ impl App {
                     }
                     v.push(sep());
                     v.push(item("\u{E710}", "Profil baru…", "", Some(Ev::NewProfile)));
-                    self.open_menu(v, 260, 9, None);
+                    self.open_menu(v, 320, 9, None);
                 }
                 Modal::ThemeMenu => {
                     let row = |name: &str, mode: u8| Item {
@@ -4392,8 +4392,8 @@ impl App {
                                 c.logo(r.left + s(19), r.top + s(18), s(30));
                             }
                             let who = self.account.as_ref().map_or("Browso", |a| &a.name);
-                            c.text(who, &rect(r.left + s(68), r.top + s(10), s(200), s(26)), &self.fonts.title, 0xffffff, LEFT);
-                            c.text(&it.text, &RECT { left: r.left + s(68), top: r.top + s(35), right: r.right - s(8), bottom: r.top + s(55) }, &self.fonts.small, 0xffffff, LEFT);
+                            c.text(who, &RECT { left: r.left + s(68), top: r.top + s(10), right: r.right - s(10), bottom: r.top + s(36) }, &self.fonts.title, 0xffffff, LEFT);
+                            c.text(&it.text, &RECT { left: r.left + s(68), top: r.top + s(35), right: r.right - s(10), bottom: r.top + s(55) }, &self.fonts.small, 0xffffff, LEFT);
                             continue;
                         }
                         Look::Slim | Look::Half => {

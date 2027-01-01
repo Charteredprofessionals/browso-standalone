@@ -4,6 +4,16 @@ All notable changes to the standalone Browso browser are documented here.
 
 ---
 
+## [1.4.3] — 2027-01-01
+
+**Release:** https://github.com/Charteredprofessionals/browso-standalone/releases/tag/v1.4.3  
+**Website:** https://charteredprofessionals.github.io/browso-standalone/
+
+### Fixed
+- **Profile Menu Banner & Copy (`src/ui.rs`, `assets/lang.txt`):** Widened `Modal::ProfileMenu` from `260` to `320` logical px, clamped `Look::Banner` title/subtitle text bounds to `r.right - s(10)`, and updated the subtitle across all 7 languages to `"Separate bookmarks, history & settings"` (eliminating English truncation and stale `"and account"` wording).
+
+---
+
 ## [1.4.2] — 2027-01-01
 
 **Release:** https://github.com/Charteredprofessionals/browso-standalone/releases/tag/v1.4.2  

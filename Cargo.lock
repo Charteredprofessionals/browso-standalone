@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "browso"
-version = "1.4.2"
+version = "1.4.3"
 dependencies = [
  "serde",
  "serde_json",
@@ -15,7 +15,7 @@ dependencies = [
 
 [[package]]
 name = "browso-setup"
-version = "1.4.2"
+version = "1.4.3"
 dependencies = [
  "windows",
  "winresource",
